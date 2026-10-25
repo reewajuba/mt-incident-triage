@@ -7,10 +7,10 @@ import structlog
 from google import genai
 from google.genai import types
 
-from investigator.core.config import EmbeddingSettings, LLMSettings
-from investigator.core.embeddings import EmbeddingProvider, EmbeddingResult
-from investigator.core.llm import LLMProvider, LLMResponse
-from investigator.core.retry import RetryPolicy, with_retry
+from triage.core.config import EmbeddingSettings, LLMSettings
+from triage.core.embeddings import EmbeddingProvider, EmbeddingResult
+from triage.core.llm import LLMProvider, LLMResponse
+from triage.core.retry import RetryPolicy, with_retry
 
 logger = structlog.get_logger(__name__)
 

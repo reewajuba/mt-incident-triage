@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import structlog
 
-from investigator.core.config import QdrantSettings
+from triage.core.config import QdrantSettings
 
 logger = structlog.get_logger(__name__)
 

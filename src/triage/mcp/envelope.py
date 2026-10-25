@@ -15,7 +15,7 @@ from typing import Any
 
 import structlog
 
-from investigator.core.preconditions import Condition, Precondition, classify
+from triage.core.preconditions import Condition, Precondition, classify
 
 logger = structlog.get_logger(__name__)
 
@@ -73,6 +73,6 @@ def from_exception(exc: BaseException, *, tool: str) -> dict[str, Any]:
         "error": {
             "code": Condition.FAILED.value,
             "precondition": f"{type(exc).__name__}: {exc}",
-            "remedy": "This is unexpected. Check the Investigator logs on stderr.",
+            "remedy": "This is unexpected. Check the Triage logs on stderr.",
         },
     }

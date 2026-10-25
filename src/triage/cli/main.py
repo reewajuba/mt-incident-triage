@@ -1,4 +1,4 @@
-"""`investigator` command line."""
+"""`triage` command line."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from investigator import __version__
-from investigator.catalog import Catalog, Workspace, build_catalog
-from investigator.catalog.build import default_catalog_path
+from triage import __version__
+from triage.catalog import Catalog, Workspace, build_catalog
+from triage.catalog.build import default_catalog_path
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 catalog_app = typer.Typer(no_args_is_help=True, help="The operation catalog (tier-2 lookup).")
@@ -26,7 +26,7 @@ CatalogOpt = Annotated[Path, typer.Option("--catalog", "-c", help="Path to catal
 
 def _version(value: bool) -> None:
     if value:
-        console.print(f"investigator {__version__}")
+        console.print(f"triage {__version__}")
         raise typer.Exit()
 
 
@@ -36,7 +36,7 @@ def main(
         bool, typer.Option("--version", callback=_version, is_eager=True)
     ] = False,
 ) -> None:
-    """Cross-service incident investigator."""
+    """Cross-service incident triage."""
 
 
 @catalog_app.command("build")
@@ -62,7 +62,7 @@ def catalog_build(
 def _load(path: Path | None) -> Catalog:
     target = path or default_catalog_path()
     if not target.is_file():
-        console.print(f"[red]no catalog at {target}[/]. Run: investigator catalog build")
+        console.print(f"[red]no catalog at {target}[/]. Run: triage catalog build")
         raise typer.Exit(2)
     return Catalog.load(target)
 

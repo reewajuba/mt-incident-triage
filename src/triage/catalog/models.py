@@ -31,8 +31,11 @@ class Workspace(BaseModel):
 
     @classmethod
     def load(cls, path: Path) -> Workspace:
-        data = yaml.safe_load(path.read_text())
-        return cls.model_validate(data)
+        """Read a manifest. A relative `root` is taken from the manifest's directory."""
+        ws = cls.model_validate(yaml.safe_load(path.read_text()))
+        if not ws.root.is_absolute():
+            ws.root = (path.resolve().parent / ws.root).resolve()
+        return ws
 
     def contract_glob(self, repo: str, kind: str) -> list[Path]:
         """Files matching a contract kind for a repo, or [] if not declared."""

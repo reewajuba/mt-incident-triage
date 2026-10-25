@@ -1,6 +1,6 @@
 """Application configuration via pydantic-settings.
 
-Precedence: init kwargs > env vars > ~/.investigator/config.yaml > defaults.
+Precedence: init kwargs > env vars > ~/.triage/config.yaml > defaults.
 
 Model inference is a configured provider, not a hardcoded runtime. The LLM and
 the embedding provider are configured *independently* because their change
@@ -22,8 +22,8 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
-INVESTIGATOR_DIR = Path.home() / ".investigator"
-CONFIG_FILE = INVESTIGATOR_DIR / "config.yaml"
+TRIAGE_DIR = Path.home() / ".triage"
+CONFIG_FILE = TRIAGE_DIR / "config.yaml"
 
 LLMProviderName = Literal["openai", "anthropic", "gemini", "ollama"]
 EmbeddingProviderName = Literal["openai", "gemini", "ollama"]
@@ -188,7 +188,7 @@ class EmbeddingSettings(BaseModel):
             raise ConfigurationError(
                 f"Unknown embedding model '{model}' — its dimensionality cannot be "
                 f"inferred. Set embedding.dimensions explicitly in {CONFIG_FILE} "
-                f"(or INVESTIGATOR_EMBEDDING__DIMENSIONS)."
+                f"(or TRIAGE_EMBEDDING__DIMENSIONS)."
             )
         return known
 
@@ -231,18 +231,18 @@ class QdrantSettings(BaseModel):
     """Qdrant vector database settings."""
 
     url: str = "http://localhost:6333"
-    collection_prefix: str = "investigator"
+    collection_prefix: str = "triage"
 
 
 class Settings(BaseSettings):
     """Root application settings.
 
-    Sources, highest priority first: init kwargs, env vars (INVESTIGATOR_ prefix,
-    "__" for nesting), ~/.investigator/config.yaml, field defaults.
+    Sources, highest priority first: init kwargs, env vars (TRIAGE_ prefix,
+    "__" for nesting), ~/.triage/config.yaml, field defaults.
     """
 
     model_config = SettingsConfigDict(
-        env_prefix="INVESTIGATOR_",
+        env_prefix="TRIAGE_",
         env_nested_delimiter="__",
         extra="ignore",
     )

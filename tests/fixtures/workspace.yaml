@@ -1,5 +1,5 @@
 group: fixture
-root: tests/fixtures/workspace
+root: workspace
 repos:
   mtf-graphql-schema:
     url: x

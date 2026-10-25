@@ -10,9 +10,9 @@ from typing import Any
 import structlog
 from openai import AsyncOpenAI
 
-from investigator.core.config import EmbeddingSettings, LLMSettings
-from investigator.core.embeddings import EmbeddingProvider, EmbeddingResult
-from investigator.core.llm import LLMProvider, LLMResponse
+from triage.core.config import EmbeddingSettings, LLMSettings
+from triage.core.embeddings import EmbeddingProvider, EmbeddingResult
+from triage.core.llm import LLMProvider, LLMResponse
 
 logger = structlog.get_logger(__name__)
 
@@ -87,7 +87,7 @@ class OpenAICompatibleLLM(LLMProvider):
         Falls back to the interface default when the endpoint refuses the
         parameter at all, so an endpoint that supports neither still works.
         """
-        from investigator.core.llm import _parse_json_object, _schema_instruction
+        from triage.core.llm import _parse_json_object, _schema_instruction
 
         instruction = _schema_instruction(schema)
         combined = f"{system}\n\n{instruction}".strip() if system else instruction
@@ -106,7 +106,7 @@ class OpenAICompatibleLLM(LLMProvider):
                 prompt, schema=schema, system=system, temperature=temperature
             )
 
-        from investigator.core.llm import _reject_empty
+        from triage.core.llm import _reject_empty
 
         content = response.choices[0].message.content or ""
         usage = response.usage

@@ -9,8 +9,8 @@ from collections.abc import AsyncIterator
 import structlog
 from anthropic import AsyncAnthropic
 
-from investigator.core.config import LLMSettings
-from investigator.core.llm import LLMProvider, LLMResponse
+from triage.core.config import LLMSettings
+from triage.core.llm import LLMProvider, LLMResponse
 
 logger = structlog.get_logger(__name__)
 

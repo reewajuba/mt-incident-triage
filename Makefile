@@ -14,7 +14,7 @@ install: ## Create .venv and install with dev tools (uv)
 
 lint: ## Run ruff and mypy
 	$(PY) -m ruff check src/ tests/
-	$(PY) -m mypy src/investigator/catalog src/investigator/cli
+	$(PY) -m mypy src/triage/catalog src/triage/cli
 
 test: ## Run the test suite
 	$(PY) -m pytest tests/ -q
@@ -22,4 +22,4 @@ test: ## Run the test suite
 check: lint test ## The gate
 
 catalog: ## Rebuild the operation catalog from workspace.yaml
-	$(VENV)/investigator catalog build
+	$(VENV)/triage catalog build

@@ -6,17 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from investigator.catalog import Catalog, Workspace, build_catalog
+from triage.catalog import Catalog, Workspace, build_catalog
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture(scope="session")
 def fixture_workspace() -> Workspace:
-    ws = Workspace.load(FIXTURES / "workspace.yaml")
-    # The fixture manifest names a relative root; anchor it to the repo.
-    ws.root = (FIXTURES.parent.parent / ws.root).resolve()
-    return ws
+    return Workspace.load(FIXTURES / "workspace.yaml")
 
 
 @pytest.fixture(scope="session")

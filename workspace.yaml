@@ -1,8 +1,9 @@
 # The platform: every service repo, its base branch, its role, and the
 # contract paths the catalog builder parses. Paths are relative to each repo.
-# `root` is where the clones live. Nothing here is cloned by this tool.
+# `root` is where the clones live, relative to this file: this repo is one of
+# them. Nothing here is cloned by this tool.
 group: mtf-nextgen
-root: /Users/reewajshrestha/workspace/mtf-nextgen
+root: ..
 
 repos:
   mtconnect-api:
@@ -83,7 +84,7 @@ repos:
   notification-flow-validator:
     url: git@github.com:reewajuba/notification-flow-validator.git
     base: develop
-    role: hand-built event flow tracer; predecessor of this tool
+    role: hand-built event flow tracer; superseded by mt-incident-triage
   mt-events-dashboard:
     url: https://github.com/reewajuba/mt-events-dashboard.git
     base: main
@@ -96,3 +97,7 @@ repos:
     url: git@github.com:iabhiyaan/rmq.git
     base: main
     role: RabbitMQ helpers
+  mt-incident-triage:
+    url: local
+    base: main
+    role: this tool; first-pass incident triage across the chain

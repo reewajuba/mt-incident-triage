@@ -17,10 +17,10 @@ from enum import StrEnum
 
 import httpx
 
-from investigator.core.config import ConfigurationError
-from investigator.core.embeddings import EmbeddingDimensionError
-from investigator.core.llm import StructuredOutputError
-from investigator.core.vectordb import VectorDimensionMismatchError
+from triage.core.config import ConfigurationError
+from triage.core.embeddings import EmbeddingDimensionError
+from triage.core.llm import StructuredOutputError
+from triage.core.vectordb import VectorDimensionMismatchError
 
 # Exit codes distinguish "you must change configuration" from "the run failed".
 EXIT_CONFIG = 2

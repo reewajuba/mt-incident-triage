@@ -12,7 +12,7 @@ from pathlib import Path
 
 import structlog
 
-from investigator.catalog.models import (
+from triage.catalog.models import (
     Catalog,
     Enricher,
     GraphQLOperation,
@@ -209,6 +209,6 @@ def build_catalog(ws: Workspace) -> Catalog:
 
 
 def default_catalog_path() -> Path:
-    from investigator.core.config import INVESTIGATOR_DIR
+    from triage.core.config import TRIAGE_DIR
 
-    return INVESTIGATOR_DIR / "catalog.json"
+    return TRIAGE_DIR / "catalog.json"

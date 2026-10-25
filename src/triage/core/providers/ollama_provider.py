@@ -6,9 +6,9 @@ from collections.abc import AsyncIterator
 import httpx
 import structlog
 
-from investigator.core.config import EmbeddingSettings, LLMSettings, OllamaSettings
-from investigator.core.embeddings import EmbeddingProvider, EmbeddingResult
-from investigator.core.llm import LLMProvider, LLMResponse
+from triage.core.config import EmbeddingSettings, LLMSettings, OllamaSettings
+from triage.core.embeddings import EmbeddingProvider, EmbeddingResult
+from triage.core.llm import LLMProvider, LLMResponse
 
 logger = structlog.get_logger(__name__)
 

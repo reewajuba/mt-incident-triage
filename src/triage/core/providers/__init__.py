@@ -11,10 +11,10 @@ ModuleNotFoundError.
 
 from collections.abc import Callable
 
-from investigator.core.config import PROVIDER_EXTRAS, ConfigurationError, Settings
-from investigator.core.embeddings import EmbeddingProvider
-from investigator.core.llm import LLMProvider
-from investigator.core.vectordb import QdrantStore, VectorStore
+from triage.core.config import PROVIDER_EXTRAS, ConfigurationError, Settings
+from triage.core.embeddings import EmbeddingProvider
+from triage.core.llm import LLMProvider
+from triage.core.vectordb import QdrantStore, VectorStore
 
 __all__ = [
     "ConfigurationError",
@@ -43,43 +43,43 @@ def _load[T](provider: str, build: Callable[[], T]) -> T:
 
 
 def _openai_llm(settings: Settings) -> LLMProvider:
-    from investigator.core.providers.openai_provider import OpenAICompatibleLLM
+    from triage.core.providers.openai_provider import OpenAICompatibleLLM
 
     return OpenAICompatibleLLM(settings.llm)
 
 
 def _anthropic_llm(settings: Settings) -> LLMProvider:
-    from investigator.core.providers.anthropic_provider import AnthropicLLM
+    from triage.core.providers.anthropic_provider import AnthropicLLM
 
     return AnthropicLLM(settings.llm)
 
 
 def _gemini_llm(settings: Settings) -> LLMProvider:
-    from investigator.core.providers.gemini_provider import GeminiLLM
+    from triage.core.providers.gemini_provider import GeminiLLM
 
     return GeminiLLM(settings.llm)
 
 
 def _ollama_llm(settings: Settings) -> LLMProvider:
-    from investigator.core.providers.ollama_provider import OllamaLLM
+    from triage.core.providers.ollama_provider import OllamaLLM
 
     return OllamaLLM(settings.llm, settings.ollama)
 
 
 def _openai_embedding(settings: Settings) -> EmbeddingProvider:
-    from investigator.core.providers.openai_provider import OpenAIEmbedding
+    from triage.core.providers.openai_provider import OpenAIEmbedding
 
     return OpenAIEmbedding(settings.embedding)
 
 
 def _gemini_embedding(settings: Settings) -> EmbeddingProvider:
-    from investigator.core.providers.gemini_provider import GeminiEmbedding
+    from triage.core.providers.gemini_provider import GeminiEmbedding
 
     return GeminiEmbedding(settings.embedding)
 
 
 def _ollama_embedding(settings: Settings) -> EmbeddingProvider:
-    from investigator.core.providers.ollama_provider import OllamaEmbedding
+    from triage.core.providers.ollama_provider import OllamaEmbedding
 
     return OllamaEmbedding(settings.embedding, settings.ollama)
 

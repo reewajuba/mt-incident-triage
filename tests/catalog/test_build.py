@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from investigator.catalog import Catalog, Workspace, build_catalog
+from triage.catalog import Catalog, Workspace, build_catalog
 
 
 def test_full_chain_single_template(fixture_catalog: Catalog) -> None:

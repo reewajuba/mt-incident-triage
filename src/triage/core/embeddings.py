@@ -1,7 +1,7 @@
 """Embedding provider abstraction.
 
-Concrete adapters live in investigator.core.providers and are constructed through
-investigator.core.providers.build_embedder — never directly by callers.
+Concrete adapters live in triage.core.providers and are constructed through
+triage.core.providers.build_embedder — never directly by callers.
 
 `dimensions` is a pinned configuration value, not something discovered from the
 first API response: vector collections are created from it before any text has

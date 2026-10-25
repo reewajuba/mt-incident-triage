@@ -1,7 +1,7 @@
 [project]
-name = "investigator"
+name = "triage"
 version = "0.0.1"
-description = "Cross-service incident investigator for the notification platform: evidence from Elasticsearch, contracts by catalog lookup, past reports by search"
+description = "Cross-service incident triage for the notification platform: evidence from Elasticsearch, contracts by catalog lookup, past reports by search"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
@@ -23,7 +23,7 @@ openai = ["openai>=1.60"]
 anthropic = ["anthropic>=0.45"]
 gemini = ["google-genai>=1.0"]
 ollama = ["ollama>=0.2"]
-all-providers = ["investigator[openai,anthropic,gemini,ollama]"]
+all-providers = ["triage[openai,anthropic,gemini,ollama]"]
 dev = [
     "pytest>=8.2",
     "pytest-asyncio>=0.23",
@@ -34,14 +34,14 @@ dev = [
 ]
 
 [project.scripts]
-investigator = "investigator.cli.main:app"
+triage = "triage.cli.main:app"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/investigator"]
+packages = ["src/triage"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -56,11 +56,11 @@ select = ["E", "F", "I", "N", "W", "UP", "ANN", "B", "A", "COM", "C4", "PT"]
 ignore = ["COM812"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/investigator/mcp/*" = ["ANN401"]
+"src/triage/mcp/*" = ["ANN401"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-# `investigator.core` is copied from devbrain, whose gate is ruff only; it is
+# `triage.core` is copied from devbrain, whose gate is ruff only; it is
 # not strict-clean yet. The Makefile types only the code written in this repo
 # until core is brought up to the same standard.

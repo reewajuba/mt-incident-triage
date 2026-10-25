@@ -1,7 +1,7 @@
 """LLM provider abstraction.
 
-Concrete adapters live in investigator.core.providers and are constructed through
-investigator.core.providers.build_llm — never directly by callers.
+Concrete adapters live in triage.core.providers and are constructed through
+triage.core.providers.build_llm — never directly by callers.
 """
 
 import json

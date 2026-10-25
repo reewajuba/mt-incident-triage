@@ -4,8 +4,8 @@ Every hop in the notification chain has a key (operation name, routing key,
 template key), so a contract is found by lookup, never by similarity search.
 """
 
-from investigator.catalog.build import build_catalog
-from investigator.catalog.models import (
+from triage.catalog.build import build_catalog
+from triage.catalog.models import (
     Catalog,
     Enricher,
     GraphQLOperation,
