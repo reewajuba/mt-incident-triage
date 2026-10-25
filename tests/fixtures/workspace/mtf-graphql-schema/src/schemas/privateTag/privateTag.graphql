@@ -1,0 +1,15 @@
+"""
+Response for createPrivateTags mutation
+"""
+type CreatePrivateTagsResponse {
+  tags: [PrivateTag!]!
+}
+
+extend type Query {
+  privateTags(customerId: ID!): [PrivateTag!]!
+}
+
+extend type Mutation {
+  createPrivateTags(input: CreatePrivateTagsInput!): CreatePrivateTagsResponse!
+  updatePrivateTag(input: UpdatePrivateTagInput!): PrivateTag!
+}

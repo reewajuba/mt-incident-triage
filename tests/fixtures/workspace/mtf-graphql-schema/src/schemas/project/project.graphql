@@ -1,0 +1,5 @@
+type Mutation {
+  publishProject(id: ID!): Project!
+  updateProfile(input: ProfileInput!): User!
+  ghostOperation(id: ID!): Boolean!
+}

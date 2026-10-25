@@ -1,0 +1,24 @@
+group: fixture
+root: tests/fixtures/workspace
+repos:
+  mtf-graphql-schema:
+    url: x
+    base: master
+    contracts:
+      graphql_schemas: src/schemas/**/*.graphql
+  mt-audit-log-resolver-service:
+    url: x
+    base: develop
+    contracts:
+      enrichers: src/enrichment/enrichers/**/*.enricher.ts
+      raw_routing_config: src/config/*.ts
+  mt-notification-service:
+    url: x
+    base: develop
+    contracts:
+      trigger_seed: src/config/database/trigger-registry.seed.data.ts
+  mtf-emailer:
+    url: x
+    base: develop
+    contracts:
+      template_map: src/mappers/templateKeyMap.js

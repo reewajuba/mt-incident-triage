@@ -1,0 +1,98 @@
+# The platform: every service repo, its base branch, its role, and the
+# contract paths the catalog builder parses. Paths are relative to each repo.
+# `root` is where the clones live. Nothing here is cloned by this tool.
+group: mtf-nextgen
+root: /Users/reewajshrestha/workspace/mtf-nextgen
+
+repos:
+  mtconnect-api:
+    url: git@github.com:Monotype/mtconnect-api.git
+    base: develop
+    role: API gateway; emits audit events with source.operation = GraphQL mutation name
+  mtf-graphql-schema:
+    url: git@github.com:Monotype/mtf-graphql-schema.git
+    base: master
+    role: shared GraphQL contract; the source of operation names
+    contracts:
+      graphql_schemas: src/schemas/**/*.graphql
+  mt-audit-log-resolver-service:
+    url: git@github.com:Monotype/mt-audit-log-resolver-service.git
+    base: develop
+    role: enriches raw events; one enricher per operation resolves the routing key
+    contracts:
+      enrichers: src/enrichment/enrichers/**/*.enricher.ts
+      raw_routing_config: config/*.ts
+      swagger: swagger/openapi.yaml
+  mt-notification-service:
+    url: git@github.com:Monotype/mt-notification-service.git
+    base: develop
+    role: matches routing key to trigger registry, applies preferences, fans out to channels
+    contracts:
+      trigger_seed: src/config/database/trigger-registry.seed.data.ts
+      swagger: src/docs/*.swagger.yaml
+  mtf-emailer:
+    url: git@github.com:Monotype/mtf-emailer.git
+    base: develop
+    role: renders templates by templateKey and sends via SES
+    contracts:
+      template_map: src/mappers/templateKeyMap.js
+  mt-relay-service:
+    url: git@github.com:Monotype/mt-relay-service.git
+    base: develop
+    role: relay / forwarding to devices
+    contracts:
+      swagger: src/docs/*.swagger.yaml
+  mt-beacon-service:
+    url: git@github.com:Monotype/mt-beacon-service.git
+    base: develop
+    role: real-time beacon and WebSocket signals
+    contracts:
+      swagger: src/docs/*.swagger.yaml
+  mt-batch-orchestration-service:
+    url: git@github.com:Monotype/mt-batch-orchestration-service.git
+    base: develop
+    role: batch and scheduled operations (server asset sync)
+  mt-login-service:
+    url: git@github.com:Monotype/mt-login-service.git
+    base: develop
+    role: login
+  user-mgmt-service:
+    url: git@github.com:Monotype/user-mgmt-service.git
+    base: develop
+    role: users, roles, invitations
+  license-management-service:
+    url: git@github.com:Monotype/license-management-service.git
+    base: develop
+    role: licence management
+  byof-license-service:
+    url: git@github.com:Monotype/byof-license-service.git
+    base: develop
+    role: bring-your-own-font licensing and compliance
+  leaving-font-usage-service:
+    url: git@github.com:Monotype/leaving-font-usage-service.git
+    base: main
+    role: leaving-soon font usage lookups
+  mtconnect-ui:
+    url: git@github.com:Monotype/mtconnect-ui.git
+    base: develop
+    role: web UI; renders in-app notifications and CTA links
+  MTConnectAutomation:
+    url: git@github.com:Monotype/MTConnectAutomation.git
+    base: develop
+    role: end-to-end test automation
+  notification-flow-validator:
+    url: git@github.com:reewajuba/notification-flow-validator.git
+    base: develop
+    role: hand-built event flow tracer; predecessor of this tool
+  mt-events-dashboard:
+    url: https://github.com/reewajuba/mt-events-dashboard.git
+    base: main
+    role: event replay dashboard
+  audit-sense:
+    url: git@github.com:DikshyantaUBA/audit-sense.git
+    base: main
+    role: audit tooling
+  rmq:
+    url: git@github.com:iabhiyaan/rmq.git
+    base: main
+    role: RabbitMQ helpers
