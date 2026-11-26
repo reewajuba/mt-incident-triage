@@ -12,10 +12,14 @@ from rich.table import Table
 from triage import __version__
 from triage.catalog import Catalog, Workspace, build_catalog
 from triage.catalog.build import default_catalog_path
+from triage.cli.logs import chat_cmd, logs_cmd
+from triage.core.logging import setup_logging
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 catalog_app = typer.Typer(no_args_is_help=True, help="The operation catalog (tier-2 lookup).")
 app.add_typer(catalog_app, name="catalog")
+app.command("logs")(logs_cmd)
+app.command("chat")(chat_cmd)
 console = Console()
 
 WorkspaceOpt = Annotated[
@@ -37,6 +41,7 @@ def main(
     ] = False,
 ) -> None:
     """Cross-service incident triage."""
+    setup_logging()
 
 
 @catalog_app.command("build")

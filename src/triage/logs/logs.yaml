@@ -1,0 +1,56 @@
+# Service map for the read-only log query tool (tier 1).
+#
+# Source: live read-only checks on the pre-prod OpenSearch cluster, 2026-11-24,
+# and the `service=` lines in mt-build-deployment/<repo>/Makefile.
+# Index names do NOT match services: always select by deployment name.
+# The app JSON is not parsed; correlation id, level, user and org are phrases in `message`.
+
+dashboards:
+  base_url: https://3165-us-1-pp-alb-new-34854231.us-east-1.elb.amazonaws.com/_dashboards
+  # The index pattern the team's saved Discover searches use; it spans all app-log indices.
+  index_pattern_id: f1f74fb0-b0c8-11f0-9cb6-f94998f6020a
+  # The load balancer's TLS cert is issued for *.monotype.com, not for its own
+  # name; verify against a name the cert covers instead of turning checks off.
+  tls_name: triage-check.monotype.com
+
+services:
+  notification:
+    aliases: [notification-service, mt-notification-service, notifications]
+    logger: winston
+    correlation_key: correlationId        # on ~6% of preprod lines (2026-11-24)
+    indices: [mtf-authorizer-app-*]       # ~87% of this index is notification-service logs
+    deployments:
+      preprod: cc-031-mt-notification-service-preprod
+      qa: cc-031-mt-notification-service-qa
+      everest: cc-031-mt-notification-service-everest
+
+  resolver:
+    aliases: [audit-log-resolver, mt-audit-log-resolver-service, audit-log-resolver-service]
+    logger: pino
+    correlation_key: xCorrelationId       # on ~32% of preprod lines
+    indices: [telegraf-*]                 # telegraf-* is the catch-all for app logs, not only metrics
+    deployments:
+      preprod: cc-031-mt-audit-log-resolver-service-preprod
+      qa: cc-031-mt-audit-log-resolver-service-qa
+      everest: cc-031-mt-audit-log-resolver-service-everest
+
+  emailer:
+    aliases: [mtf-emailer, email, email-consumer]
+    logger: mt-logger-v3
+    correlation_key: correlationId        # on ~92% of preprod lines
+    indices: [telegraf-*]
+    deployments:
+      preprod: cc-121-emailer             # no env suffix; namespace preprod, checked live 2026-11-26
+      qa: cc-121-emailer-qa
+
+  mtconnect-api:
+    aliases: [mtconnect, mtconnectapi, mtconnect-api-service]
+    logger: mt-logger-v5
+    correlation_key: correlationId        # on ~13% of lines
+    indices: [mtconnectapi-*, mtf-authorizer-access-*]
+    deployments:
+      preprod: cc-125-mtconnect-api       # namespace preprod, checked live 2026-11-26
+      qa: cc-125-mtconnect-api-qa
+      orion: cc-125-mtconnect-api-orion
+      athena: cc-125-mtconnect-api-athena
+      hermes: cc-125-mtconnect-api-hermes

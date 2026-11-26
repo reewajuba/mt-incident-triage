@@ -1,0 +1,183 @@
+"""`triage logs` (one query from flags) and `triage chat` (ask in plain words)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from datetime import UTC, datetime
+from typing import Annotated
+
+import typer
+from pydantic import ValidationError
+from rich.console import Console
+
+from triage.logs import LogQuery, UnknownServiceError, compile_query
+from triage.logs.client import LogSourceError, SessionExpiredError
+from triage.logs.render import LogView, format_text
+from triage.logs.runner import LogSearch
+
+console = Console()
+
+_UNITS = {"m": 1, "h": 60, "d": 1440}
+
+
+def parse_last(value: str) -> int:
+    """Turn "15m", "2h", "1d" or "90" into minutes.
+
+    @param value - Duration text
+    @returns Minutes
+    @raises typer.BadParameter - Not a duration
+    """
+    m = re.fullmatch(r"\s*(\d+)\s*([mhd]?)\s*", value.lower())
+    if not m:
+        raise typer.BadParameter(f"{value!r} is not a duration like 15m, 2h or 1d")
+    return int(m.group(1)) * _UNITS[m.group(2) or "m"]
+
+
+def _print(view: LogView) -> None:
+    console.print(format_text(view), markup=False, highlight=False, soft_wrap=True)
+
+
+def _run(search: LogSearch, q: LogQuery) -> LogView | None:
+    try:
+        return search.run(q)
+    except SessionExpiredError as exc:
+        console.print(f"[red]session:[/] {exc}", highlight=False)
+    except UnknownServiceError as exc:
+        console.print(f"[yellow]{exc}[/]", highlight=False)
+    except LogSourceError as exc:
+        console.print(f"[red]log cluster:[/] {exc}", highlight=False)
+    return None
+
+
+def logs_cmd(
+    service: Annotated[
+        list[str] | None,
+        typer.Option("--service", "-s", help="Service or alias; repeatable"),
+    ] = None,
+    env: Annotated[str, typer.Option("--env", "-e")] = "preprod",
+    last: Annotated[str, typer.Option("--last", help="Window ending now: 15m, 2h, 1d")] = "15m",
+    start: Annotated[datetime | None, typer.Option(help="Absolute start, UTC")] = None,
+    end: Annotated[datetime | None, typer.Option(help="Absolute end, UTC")] = None,
+    correlation_id: Annotated[str | None, typer.Option("--corr", "-c")] = None,
+    user_id: Annotated[str | None, typer.Option("--user")] = None,
+    org_id: Annotated[str | None, typer.Option("--org")] = None,
+    operation: Annotated[str | None, typer.Option("--operation", "-o")] = None,
+    level: Annotated[str | None, typer.Option("--level", "-l", help="error, warn, info, debug")] = (
+        None
+    ),
+    text: Annotated[str | None, typer.Option("--text", "-t", help="Phrase in the message")] = None,
+    limit: Annotated[int, typer.Option("--limit", "-n")] = 100,
+    oldest_first: Annotated[bool, typer.Option("--oldest-first")] = False,
+    show_query: Annotated[
+        bool,
+        typer.Option("--show-query", help="Print the compiled query; send nothing"),
+    ] = False,
+) -> None:
+    """Search the live logs (read-only) with explicit filters."""
+    try:
+        # model_validate, not the constructor: `level` arrives as plain text and
+        # LogQuery is what checks it against the allowed severities.
+        q = LogQuery.model_validate(
+            {
+                "env": env,
+                "services": service or [],
+                "last_minutes": parse_last(last),
+                "start": start,
+                "end": end,
+                "correlation_id": correlation_id,
+                "user_id": user_id,
+                "org_id": org_id,
+                "operation": operation,
+                "level": level,
+                "text": text,
+                "limit": limit,
+                "newest_first": not oldest_first,
+            },
+        )
+    except ValidationError as exc:
+        console.print(f"[red]invalid query:[/] {exc}", highlight=False)
+        raise typer.Exit(2) from None
+    search = LogSearch()
+    if show_query:
+        try:
+            compiled = compile_query(q, search.smap, now=datetime.now(UTC))
+        except UnknownServiceError as exc:
+            console.print(f"[yellow]{exc}[/]", highlight=False)
+            raise typer.Exit(2) from None
+        console.print_json(json.dumps({"indices": compiled.indices, "body": compiled.body}))
+        return
+    view = _run(search, q)
+    if view is None:
+        raise typer.Exit(1)
+    _print(view)
+
+
+_HELP = """Ask for logs in plain words, e.g.
+  errors in the resolver in preprod in the last hour
+  notification logs for correlation id 3f2a…   then: only errors · now the emailer · explain
+Commands: /query (show the current LogQuery)  /link  /help  /quit"""
+
+
+async def _chat() -> None:
+    from triage.core.config import Settings
+    from triage.core.providers import build_llm
+    from triage.logs.chat import ChatError, ExplainTurn, ReplyTurn, explain, plan_turn
+
+    settings = Settings.load()
+    llm = build_llm(settings)
+    search = LogSearch()
+    previous: LogQuery | None = None
+    last_view: LogView | None = None
+    console.print(f"[bold]triage chat[/] · {settings.llm.provider}/{settings.llm.resolved_model()}")
+    console.print(_HELP, highlight=False)
+    async with llm:
+        while True:
+            try:
+                question = (await asyncio.to_thread(console.input, "\n[bold cyan]you>[/] ")).strip()
+            except (EOFError, KeyboardInterrupt):
+                break
+            if not question:
+                continue
+            if question in ("/quit", "/exit", "/q"):
+                break
+            if question == "/help":
+                console.print(_HELP, highlight=False)
+                continue
+            if question == "/query":
+                console.print_json(previous.model_dump_json() if previous else "null")
+                continue
+            if question == "/link":
+                console.print(last_view.link if last_view else "no results yet", highlight=False)
+                continue
+            try:
+                turn = await plan_turn(question, previous, llm, search.smap, now=datetime.now(UTC))
+            except ChatError as exc:
+                console.print(f"[yellow]{exc}[/]", highlight=False)
+                continue
+            if isinstance(turn, ReplyTurn):
+                console.print(turn.text, highlight=False)
+                continue
+            if isinstance(turn, ExplainTurn):
+                if last_view is None or not last_view.shown:
+                    console.print("Nothing to explain yet: ask for some logs first.")
+                    continue
+                with console.status("reading the lines…"):
+                    answer = await explain(question, last_view, llm)
+                console.print(answer, highlight=False)
+                continue
+            console.print(
+                f"[dim]→ {turn.query.model_dump_json(exclude_defaults=True)}[/]",
+                highlight=False,
+            )
+            with console.status("searching…"):
+                view = await asyncio.to_thread(_run, search, turn.query)
+            if view is not None:
+                previous, last_view = turn.query, view
+                _print(view)
+
+
+def chat_cmd() -> None:
+    """Chat window: ask for logs in plain words (uses the configured LLM)."""
+    asyncio.run(_chat())

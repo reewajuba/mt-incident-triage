@@ -1,4 +1,4 @@
-.PHONY: install lint test check catalog help
+.PHONY: install lint test check catalog chat help
 
 -include .env
 export
@@ -14,7 +14,7 @@ install: ## Create .venv and install with dev tools (uv)
 
 lint: ## Run ruff and mypy
 	$(PY) -m ruff check src/ tests/
-	$(PY) -m mypy src/triage/catalog src/triage/cli
+	$(PY) -m mypy src/triage/catalog src/triage/cli src/triage/logs src/triage/mcp/server.py
 
 test: ## Run the test suite
 	$(PY) -m pytest tests/ -q
@@ -23,3 +23,6 @@ check: lint test ## The gate
 
 catalog: ## Rebuild the operation catalog from workspace.yaml
 	$(VENV)/triage catalog build
+
+chat: ## Ask for logs in plain words (needs an LLM key and a fresh Dashboards cookie)
+	$(VENV)/triage chat

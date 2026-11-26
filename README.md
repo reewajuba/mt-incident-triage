@@ -6,8 +6,8 @@ contracts for the operation involved, checks past reports for the same gap,
 verifies a hypothesis and writes a report. A human approves before anything
 leaves the machine.
 
-The plan, decisions and phases are in `docs/PLAN.md`. This repo is at **phase 0**: the
-scaffold and the operation catalog.
+The plan, decisions and phases are in `docs/PLAN.md`. This repo has **phase 0** (the
+scaffold and the operation catalog) and **phase 1** in progress: read-only log search and chat.
 
 ## The chain the catalog encodes
 
@@ -41,6 +41,36 @@ make check
 
 `workspace.yaml` names the platform folder (`root: ..`, this repo lives inside it) and, per repo, the contract paths
 the builder parses. Paths in the catalog are relative to that folder.
+
+## Search the logs (phase 1, read-only)
+
+Pre-prod OpenSearch, through the Dashboards console proxy. Only `_search`, `_count`,
+`_field_caps`, `_mapping` and `_cat/indices` are allowed, always as `GET`.
+
+1. Log in to Dashboards in the browser. In DevTools → Network, copy the `cookie` request
+   header of any `_dashboards/api/...` request. Save it **with an editor** (never in a chat)
+   as one line in `~/.triage/opensearch-session.header`:
+   `Cookie: <value>` (then `chmod 600` the file). It lasts a few hours.
+2. Search with flags:
+   ```bash
+   .venv/bin/triage logs -s notification -e preprod --last 30m -l error
+   .venv/bin/triage logs -s resolver -c <correlation-id> --last 1d --oldest-first
+   .venv/bin/triage logs -s emailer --show-query     # print the query, send nothing
+   ```
+3. Or ask in plain words (needs an LLM key, e.g. `OPENAI_API_KEY`, or `llm:` in
+   `~/.triage/config.yaml`):
+   ```bash
+   make chat
+   you> errors in the resolver in preprod in the last hour
+   you> only the ones mentioning csv
+   you> explain
+   ```
+4. From Claude Code or Cursor: the MCP server `triage-mcp` (stdio) exposes `search_logs`.
+
+Services, deployments and indices are in `src/triage/logs/logs.yaml`. Index names do
+not match services, so the tool filters by Kubernetes deployment name. The app JSON is
+not parsed on the cluster: correlation id, level, user and org match as phrases in
+`message`. Each run is saved to `~/.triage/snapshots/logs/` (raw lines, outside the repo).
 
 ## Known gaps after phase 0
 

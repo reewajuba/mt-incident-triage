@@ -10,6 +10,11 @@ The conversation that produced this plan measured the real workspace at
 > for 19 repos, and `catalog build|lookup|stats` resolving 392 operations
 > through enricher, trigger registry and template map. Known gaps are in
 > that repo's README. Phase 1 is next; §9's questions gate phase 5 only.
+>
+> **Status, 25 Nov 2026:** DECISION CHANGE to D3 and §8 (see §2). Phase 1 is
+> now the read-only log query tool on live logs, with a standalone chat. The old
+> phases 1–5 become phases 2–6. §9 questions 1, 2 and 4 are answered from the
+> live cluster.
 
 ## 1. The problem
 
@@ -61,6 +66,37 @@ CHANGE" and the reason.
   trialled in phase 3 as a comparison, not as the foundation. Writing the
   harness is the lesson.
 
+### Decision changes
+
+- **DECISION CHANGE (25 Nov 2026) — D3: live logs first, read-only.** Reason:
+  searching the log cluster by hand in Dashboards is the daily pain, and live
+  read access was proven on 24 Nov (`.scratch/mt-incident-triage/findings-2026-11-24.md`).
+  A new phase 1 builds a read-only log query tool on the live pre-prod
+  OpenSearch cluster. The model fills a typed `LogQuery` form (env, services,
+  UTC window, correlation id, user/org id, Operation, level, text, limit).
+  Plain code compiles it to the query; the model never writes the query. Output:
+  the query, a Dashboards link, log lines grouped per service in time order,
+  and a follow-up by correlation id that builds a Timeline. Every run is saved
+  as a snapshot under `~/.triage/snapshots/` (outside the repo: raw lines may
+  hold customer data). Snapshots still feed the offline evals, so D3's
+  reproducibility goal stands. Question → `LogQuery` is the first eval.
+- **DECISION CHANGE (25 Nov 2026) — §8: a standalone chat is built.** Reason:
+  the owner wants one window to ask for logs. `triage chat` is a terminal chat
+  on the configured LLM provider (`triage.core.providers.build_llm`). The same
+  `LogQuery` form is also an MCP tool (`search_logs`), so Claude Code can call it.
+  Log lines are shown raw (owner's choice); the phase-5 redaction step can
+  later be switched on in front of the model.
+- **Facts the change rests on (live cluster, 24 Nov 2026).** The backend is
+  OpenSearch (Dashboards 2.19.0), not Elasticsearch. Index names do not match
+  services (`telegraf-*` holds the resolver and emailer; `mtf-authorizer-app-*`
+  holds the notification service), so the compiler selects a service by
+  `kubernetes.deployment.name.keyword` and the env by
+  `kubernetes.namespace.keyword`. The app JSON is not parsed: correlation id,
+  level, user and org match as phrases in `message`. Correlation id coverage is
+  low for some services (notification ~6% of lines), so a `missing` Gap can be
+  an unlogged id; the tool must say so. Access today is an Okta session cookie
+  through the Dashboards console proxy; a read-only service account is requested.
+
 ## 3. Architecture
 
 ```
@@ -77,10 +113,10 @@ ticket / one-line complaint
                          ▼
           report.md + evidence.json  ──►  SQLite (reports, FTS5)  ──► tier 3
                          │
-                         └──► (phase 5, approved) Jira comment via Atlassian MCP
+                         └──► (phase 6, approved) Jira comment via Atlassian MCP
 
 Tools, all read-only:
-  tier 1  es.search(index, filters)      Elasticsearch, phase 5 live; before that, snapshots
+  tier 1  logs.search(LogQuery)          OpenSearch, live read-only from phase 1; every run snapshotted
   tier 2  catalog.lookup(operation)      swagger path, GraphQL type, trigger config, template
   tier 3  reports.search(text)           SQLite FTS5 now, hybrid with Qdrant when evals say so
   aux     git.release_contains(fix)      is the fix deployed to this environment
@@ -98,7 +134,7 @@ run can pause at the interrupt and resume.
 |---|---|---|---|
 | 1 | Logs and events (GB/day) | Elasticsearch query by correlation id, customer id, operation, window | Already a search engine. Never embed. |
 | 2 | Contracts: 13 swagger files, 108 GraphQL files, trigger configs, templates (~1.3 MB) | Catalog generated from `workspace.yaml`: operation → file paths. Read 3k-token slices | Keyed data. Lookup beats similarity. |
-| 3 | Past incident reports (grows by one per run) | SQLite FTS5; add embeddings when phase-3 evals show keyword misses, typically past a few hundred docs | Prose with no keys. The one real RAG corpus. |
+| 3 | Past incident reports (grows by one per run) | SQLite FTS5; add embeddings when phase-4 evals show keyword misses, typically past a few hundred docs | Prose with no keys. The one real RAG corpus. |
 
 Future bottleneck check: tier 1 scales with Elasticsearch, not with this app.
 Tier 2 scales with the number of services, bounded at a few dozen. Tier 3 scales
@@ -120,7 +156,26 @@ measurable. Order is fixed; duration is not.
 - **Done when:** `catalog lookup createPrivateTags` prints the four paths for
   that operation, and a pytest covers five operations.
 
-### Phase 1 — Evidence snapshots and tier-3 search, with the first eval set
+### Phase 1 — Read-only log query and chat (DECISION CHANGE, 25 Nov 2026)
+
+- **Build:** `src/triage/logs/`: the `LogQuery` form; a compiler from
+  `LogQuery` to an OpenSearch query (deployment and namespace terms, UTC
+  window, phrases in `message`); a read-only client through the Dashboards
+  console proxy that allows only `_search`, `_count`, `_field_caps`,
+  `_mapping` and `_cat/indices` with method `GET`; a renderer that groups lines
+  per service in time order and builds a Dashboards link; a snapshot per run in
+  `~/.triage/snapshots/logs/`. `triage logs` (CLI), `triage chat` (question →
+  `LogQuery` via the configured LLM, follow-ups refine the last query) and an
+  MCP `search_logs` tool over the same form. The service map is `logs.yaml`.
+- **Learn:** structured output as a contract between model and code; why the
+  model fills a form instead of writing a query; read-only by construction.
+- **Done when:** the compiler, allowlist and renderer are covered by pytest;
+  `triage logs --service notification --env preprod --last 15m` returns lines
+  live; `triage chat` answers "errors in the resolver in preprod in the last
+  hour" with the right `LogQuery`; ten question → `LogQuery` pairs in
+  `evals/logquery.jsonl` pass.
+
+### Phase 2 — Evidence snapshots and tier-3 search, with the first eval set
 
 - **Build:** `Evidence` model (ordered timeline, one entry per service hop,
   each with index, doc id, timestamp, fields kept). Snapshot loader that turns
@@ -133,7 +188,7 @@ measurable. Order is fixed; duration is not.
   and tier 3. Target: tier 2 recall@1 = 1.0 (it is a lookup); tier 3 recall@5
   ≥ 0.8 on the golden set.
 
-### Phase 2 — The LangGraph triage graph, offline
+### Phase 3 — The LangGraph triage graph, offline
 
 - **Build:** the graph in §3 with tools bound to snapshots only. `find_gap`
   compares the observed timeline with the expected chain from the catalog.
@@ -147,7 +202,7 @@ measurable. Order is fixed; duration is not.
 - **Done when:** ten snapshot cases run end to end from the CLI, pause at the
   interrupt, resume on approval, and store a report. Cost per run is logged.
 
-### Phase 3 — Evals as a regression gate
+### Phase 4 — Evals as a regression gate
 
 - **Build:** `evals/cases/` with twenty closed ACC tickets, each a snapshot
   plus the real root cause written by hand (pull ticket text through the
@@ -164,7 +219,7 @@ measurable. Order is fixed; duration is not.
 - **Done when:** hit rate, cost and judge agreement are printed in CI; a
   deliberate prompt regression turns the build red.
 
-### Phase 4 — Guardrails and security
+### Phase 5 — Guardrails and security
 
 - **Build:** a redaction step that strips emails, names and tokens from every
   evidence field before a model sees it, with a test corpus. An injection test
@@ -179,17 +234,17 @@ measurable. Order is fixed; duration is not.
   library (Guardrails AI or NeMo Guardrails) against the hand-written guard on
   the same injection set.
 - **Done when:** injection set passes at 100%, redaction set passes at 100%,
-  and the eval suite from phase 3 shows no hit-rate loss from the guards.
+  and the eval suite from phase 4 shows no hit-rate loss from the guards.
 
-### Phase 5 — Live Elasticsearch, multi-model routing, MCP and Jira
+### Phase 6 — Live Elasticsearch, multi-model routing, MCP and Jira
 
 - **Build:** `es.search` tool over the real cluster with a read-only API key,
-  behind the phase-4 policy; every live run also writes a snapshot so it can
+  behind the phase-5 policy; every live run also writes a snapshot so it can
   become an eval case. Model routing: a cheap model for `intake` and
   `resolve_key`, a strong model for `hypothesize`, a third model as judge. MCP
   server exposing `triage` and `get_report` so Claude Code and Cursor can
   call it. Optional Jira comment behind the interrupt.
-- **Learn:** cost and latency trade-offs measured by the phase-3 harness, MCP
+- **Learn:** cost and latency trade-offs measured by the phase-4 harness, MCP
   tool design, how a human-in-the-loop step crosses a process boundary.
 - **Done when:** a real ticket is triaged from Claude Code, the report is
   approved, and the eval suite shows the cheap-model routing changed hit rate
@@ -209,29 +264,31 @@ measurable. Order is fixed; duration is not.
 
 ```
 mtf-nextgen/mt-incident-triage/
-  pyproject.toml            uv, python 3.12, langgraph, elasticsearch, qdrant-client (phase 5)
+  pyproject.toml            uv, python 3.12, langgraph, elasticsearch, qdrant-client (phase 6)
   workspace.yaml            root: .. and 20 repos: url, base, role, contract paths
   src/triage/
     core/                   copied from devbrain: llm, embeddings, vectordb, retry, preconditions
     catalog/                build + lookup (tier 2)
+    logs/                   LogQuery, compiler, read-only client, renderer (tier 1, phase 1)
     evidence/               models, snapshot loader, redaction
     tools/                  es, catalog, reports, git, jira — all read-only
     graph/                  nodes, state, edges, checkpointer, interrupt
     policy/                 allowlist, cost ceiling, output guard
     reports/                SQLite + FTS5 store (tier 3)
-    cli/                    triage, catalog, evals
-    mcp/                    server (phase 5)
+    cli/                    triage, catalog, logs, chat, evals
+    mcp/                    server: search_logs (phase 1), triage + get_report (phase 6)
   evals/
-    retrieval.jsonl         phase 1 golden questions
-    cases/<ticket>/         snapshot.json + truth.yaml (phase 3)
-    injection/              phase 4
+    retrieval.jsonl         phase 2 golden questions
+    cases/<ticket>/         snapshot.json + truth.yaml (phase 4)
+    injection/              phase 5
     harness/                scorers, judge, calibration
   snapshots/                captured-events converted, plus live-run snapshots
 ```
 
 ## 8. What is not built
 
-- A chat UI. Claude Desktop and Claude Code are the UI, via MCP.
+- ~~A chat UI.~~ DECISION CHANGE (25 Nov 2026): `triage chat` is built in
+  phase 1, a terminal chat over the log query tool. A web UI is still not built.
 - A log indexer or log embeddings. Elasticsearch is the index.
 - A memory or wiki. The report store is the only knowledge that accumulates,
   and it accumulates by itself.
@@ -239,16 +296,23 @@ mtf-nextgen/mt-incident-triage/
 
 ## 9. Open questions the plan assumes answers to
 
-Phase 0 can start without these; phase 5 cannot.
+Phase 0 could start without these. Answers from the live cluster, 24 Nov 2026,
+are marked **Answered**.
 
 1. **Index pattern** per service and environment, e.g. `logs-<service>-<env>-*`.
-   Assumed: one index per service per environment.
+   Assumed: one index per service per environment. **Answered: no.** Indices
+   are shared and misnamed (`telegraf-*`, `mtf-authorizer-app-*`,
+   `mtconnectapi-*`); select by `kubernetes.deployment.name.keyword` and
+   `kubernetes.namespace.keyword`. Map in `logs.yaml`.
 2. **Correlation id in log lines.** The event documents carry `xCorrelationId`.
    Do ordinary `logger.info` lines carry it too? Assumed: yes, as a top-level
-   field. If not, tracing falls back to `eventId` plus a time window, and
-   phase 2's `trace` node needs a second strategy.
+   field. **Answered: no.** It is text inside `message`, on ~6% (notification)
+   to ~92% (emailer) of lines; the resolver logs `xCorrelationId`. Tracing
+   needs the fallback (`eventId` plus a time window) in phase 3's `trace` node.
 3. **Retention window.** Assumed: 30 days. This sets how old a ticket can be
-   and still become an eval case before its evidence is snapshotted.
+   and still become an eval case before its evidence is snapshotted. Seen:
+   about 30 daily indices per service, which fits.
 4. **Access path.** Assumed: a read-only API key reachable from the laptop,
-   possibly over VPN. If only Kibana is available, phase 5 needs a proxy
-   decision.
+   possibly over VPN. **Answered:** only Dashboards (Okta SAML). Phase 1 goes
+   through the console proxy with a session cookie; a read-only service
+   account is requested from the OpenSearch admin.
