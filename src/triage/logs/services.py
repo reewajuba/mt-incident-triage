@@ -34,6 +34,9 @@ class Service(BaseModel):
     correlation_key: str
     indices: list[str]
     deployments: dict[str, str]
+    # True when the service prints one event over many lines (util.inspect) and the
+    # shipper stores each line as its own document; the tool joins them back.
+    multiline: bool = False
 
 
 class ServiceMap(BaseModel):

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from triage.logs.query import LogQuery
@@ -16,7 +16,13 @@ SOURCE_FIELDS = [
     "kubernetes.deployment.name",
     "kubernetes.pod.name",
     "kubernetes.namespace",
+    "log.file.path",
+    "log.offset",
 ]
+FILE_FIELD = "log.file.path.keyword"
+# All lines of one split event share a log file and (almost) one millisecond.
+NEIGHBOUR_WINDOW = timedelta(milliseconds=50)
+NEIGHBOUR_SIZE = 5000
 
 # How each logger writes a level inside the JSON line. pino uses numbers
 # (fatal 60, error 50, warn 40, info 30, debug 20); the others use the word.
@@ -81,6 +87,70 @@ def compile_query(q: LogQuery, smap: ServiceMap, *, now: datetime) -> CompiledQu
         "size": q.limit,
         "sort": [{"@timestamp": {"order": "desc" if q.newest_first else "asc"}}],
         "track_total_hits": True,
+        "_source": SOURCE_FIELDS,
+    }
+    return CompiledQuery(indices=indices, body=body)
+
+
+def iso_ms(ts: datetime) -> str:
+    """Format a UTC time with milliseconds."""
+    return ts.strftime("%Y-%m-%dT%H:%M:%S.") + f"{ts.microsecond // 1000:03d}Z"
+
+
+def _src(hit: dict[str, Any], dotted: str) -> Any:  # noqa: ANN401 - raw JSON value
+    node: Any = hit.get("_source", {})
+    for part in dotted.split("."):
+        if not isinstance(node, dict):
+            return None
+        node = node.get(part)
+    return node
+
+
+def compile_neighbours(hits: list[dict[str, Any]], smap: ServiceMap) -> CompiledQuery | None:
+    """Ask for the lines around each hit from a multi-line service.
+
+    @param hits - Raw hits of the main search
+    @param smap - The service map (which services are multi-line)
+    @returns The request, or None when no hit needs its neighbours
+    """
+    multiline = {
+        d: name
+        for name, svc in smap.services.items()
+        if svc.multiline
+        for d in svc.deployments.values()
+    }
+    indices: list[str] = []
+    should: list[dict[str, Any]] = []
+    for hit in hits:
+        service = multiline.get(str(_src(hit, "kubernetes.deployment.name")))
+        path, ts = _src(hit, "log.file.path"), _src(hit, "@timestamp")
+        if service is None or not path or not ts:
+            continue
+        at = datetime.fromisoformat(str(ts))
+        clause = {
+            "bool": {
+                "filter": [
+                    {"term": {FILE_FIELD: path}},
+                    {
+                        "range": {
+                            "@timestamp": {
+                                "gte": iso_ms(at - NEIGHBOUR_WINDOW),
+                                "lte": iso_ms(at + NEIGHBOUR_WINDOW),
+                            },
+                        },
+                    },
+                ],
+            },
+        }
+        if clause not in should:
+            should.append(clause)
+        indices += [i for i in smap.services[service].indices if i not in indices]
+    if not should:
+        return None
+    body: dict[str, Any] = {
+        "query": {"bool": {"should": should, "minimum_should_match": 1}},
+        "size": NEIGHBOUR_SIZE,
+        "sort": [{FILE_FIELD: "asc"}, {"log.offset": "asc"}],
         "_source": SOURCE_FIELDS,
     }
     return CompiledQuery(indices=indices, body=body)

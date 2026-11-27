@@ -19,6 +19,7 @@ services:
     logger: winston
     correlation_key: correlationId        # on ~6% of preprod lines (2026-11-24)
     indices: [mtf-authorizer-app-*]       # ~87% of this index is notification-service logs
+    multiline: true                       # util.inspect objects, one document per line (2026-11-26)
     deployments:
       preprod: cc-031-mt-notification-service-preprod
       qa: cc-031-mt-notification-service-qa

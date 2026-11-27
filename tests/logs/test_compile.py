@@ -12,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from triage.logs import LogQuery, ServiceMap, UnknownServiceError, compile_query
+from triage.logs.compile import compile_neighbours
 
 NOW = datetime(2026, 11, 25, 10, 0, 0, tzinfo=UTC)
 
@@ -141,6 +142,7 @@ def test_unknown_service_names_the_known_ones() -> None:
 
 
 def test_only_the_shown_fields_are_fetched() -> None:
+    # log.file.path and log.offset place a line inside its log file, to rejoin split events.
     body = compile_query(LogQuery(services=["emailer"]), ServiceMap.load(), now=NOW).body
 
     assert sorted(body["_source"]) == [
@@ -148,5 +150,72 @@ def test_only_the_shown_fields_are_fetched() -> None:
         "kubernetes.deployment.name",
         "kubernetes.namespace",
         "kubernetes.pod.name",
+        "log.file.path",
+        "log.offset",
         "message",
     ]
+
+
+# --- Neighbour query: rebuild events the notification service splits over many lines ---
+# Shape from live pre-prod lines, 2026-11-26: util.inspect output, one document per
+# line, all lines of an event in one log file at one millisecond, ordered by log.offset.
+
+NOTIF_FILE = (
+    "/var/log/pods/preprod_cc-031-mt-notification-service-preprod-6f7d4549b4-8s77v/app/0.log"
+)
+
+
+def _hit(deployment: str, ts: str, offset: int, path: str = NOTIF_FILE) -> dict:
+    return {
+        "_source": {
+            "@timestamp": ts,
+            "message": "    correlationId: '7d8b2dae-9af7-4bf0-b882-5d4f4c2e2d1d'",
+            "kubernetes": {"deployment": {"name": deployment}},
+            "log": {"offset": offset, "file": {"path": path}},
+        },
+    }
+
+
+def test_neighbour_query_reads_the_same_log_file_around_each_hit() -> None:
+    hit = _hit("cc-031-mt-notification-service-preprod", "2026-11-26T11:10:09.828Z", 9805084)
+
+    compiled = compile_neighbours([hit], ServiceMap.load())
+
+    assert compiled is not None
+    assert compiled.indices == ["mtf-authorizer-app-*"]
+    assert compiled.body["query"]["bool"]["should"] == [
+        {
+            "bool": {
+                "filter": [
+                    {"term": {"log.file.path.keyword": NOTIF_FILE}},
+                    {
+                        "range": {
+                            "@timestamp": {
+                                "gte": "2026-11-26T11:10:09.778Z",
+                                "lte": "2026-11-26T11:10:09.878Z",
+                            },
+                        },
+                    },
+                ],
+            },
+        },
+    ]
+    assert compiled.body["sort"] == [
+        {"log.file.path.keyword": "asc"},
+        {"log.offset": "asc"},
+    ]
+
+
+def test_hits_from_one_event_ask_once_and_single_line_services_not_at_all() -> None:
+    notif = "cc-031-mt-notification-service-preprod"
+    hits = [
+        _hit(notif, "2026-11-26T11:10:09.828Z", 9803710),
+        _hit(notif, "2026-11-26T11:10:09.828Z", 9805084),
+        _hit("cc-121-emailer", "2026-11-26T11:10:09.828Z", 120, path="/var/log/pods/emailer/0.log"),
+    ]
+
+    compiled = compile_neighbours(hits, ServiceMap.load())
+
+    assert compiled is not None
+    assert len(compiled.body["query"]["bool"]["should"]) == 1
+    assert compile_neighbours(hits[2:], ServiceMap.load()) is None

@@ -51,31 +51,89 @@ def _get(source: dict[str, Any], dotted: str) -> str:
     return str(node)
 
 
-def render(q: LogQuery, response: dict[str, Any], smap: ServiceMap, *, now: datetime) -> LogView:
+def _by_file(neighbours: dict[str, Any] | None) -> dict[str, list[tuple[int, str]]]:
+    files: dict[str, list[tuple[int, str]]] = {}
+    for hit in (neighbours or {}).get("hits", {}).get("hits", []):
+        src = hit.get("_source", {})
+        path, offset = _get(src, "log.file.path"), _get(src, "log.offset")
+        if path and offset:
+            files.setdefault(path, []).append((int(offset), _get(src, "message")))
+    for lines in files.values():
+        lines.sort()
+    return files
+
+
+def _event(lines: list[tuple[int, str]], offset: int) -> list[tuple[int, str]] | None:
+    """The lines from the bare '{' before `offset` to the bare '}' after it.
+
+    None when the line is not inside an event: a brace on the wrong side comes
+    first, or the neighbours end before a brace is found.
+    """
+    at = next((i for i, (o, _) in enumerate(lines) if o == offset), None)
+    if at is None:
+        return None
+    start = at
+    while lines[start][1].rstrip() != "{":
+        if start < at and lines[start][1].rstrip() == "}":
+            return None
+        start -= 1
+        if start < 0:
+            return None
+    end = at
+    while lines[end][1].rstrip() != "}":
+        if end > at and lines[end][1].rstrip() == "{":
+            return None
+        end += 1
+        if end == len(lines):
+            return None
+    return lines[start : end + 1]
+
+
+def render(
+    q: LogQuery,
+    response: dict[str, Any],
+    smap: ServiceMap,
+    *,
+    now: datetime,
+    neighbours: dict[str, Any] | None = None,
+) -> LogView:
     """Group the hits per service, each in ascending time order.
 
     Services are ordered by their first line, so the groups read as a Timeline.
+    A hit inside an event that the service split over many lines is replaced by
+    the whole event, rebuilt from `neighbours`.
 
     @param q - The query that produced the response
     @param response - Raw `_search` response
     @param smap - The service map (deployment -> service name)
     @param now - Current UTC time, for the link's window
+    @param neighbours - Raw `_search` response of the lines around split hits
     @returns The view
     """
     by_deployment = {
         d: name for name, svc in smap.services.items() for d in svc.deployments.values()
     }
+    files = _by_file(neighbours)
+    seen: set[tuple[str, int]] = set()
     lines: list[LogLine] = []
     for hit in response.get("hits", {}).get("hits", []):
         src = hit.get("_source", {})
         deployment = _get(src, "kubernetes.deployment.name")
+        message = _get(src, "message")
+        path, offset = _get(src, "log.file.path"), _get(src, "log.offset")
+        event = _event(files[path], int(offset)) if path in files and offset else None
+        if event is not None:
+            if (path, event[0][0]) in seen:
+                continue
+            seen.add((path, event[0][0]))
+            message = "\n".join(m for _, m in event)
         lines.append(
             LogLine(
                 timestamp=_get(src, "@timestamp"),
                 service=by_deployment.get(deployment, deployment or "unknown"),
                 deployment=deployment,
                 pod=_get(src, "kubernetes.pod.name"),
-                message=_get(src, "message"),
+                message=message,
             ),
         )
     lines.sort(key=lambda ln: ln.timestamp)

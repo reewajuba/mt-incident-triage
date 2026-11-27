@@ -86,3 +86,79 @@ def test_discover_link_matches_text_words_in_any_order() -> None:
     decoded = unquote(dashboards_link(q, ServiceMap.load(), now=NOW))
 
     assert "message:missing and message:template" in decoded
+
+
+# --- Event joining: the notification service splits one event over many documents ---
+# Lines and offsets copied from live pre-prod, 2026-11-26 (pod ...-8s77v).
+
+NOTIF = "cc-031-mt-notification-service-preprod"
+FILE = "/var/log/pods/preprod_cc-031-mt-notification-service-preprod-8s77v/app/0.log"
+TS = "2026-11-26T11:10:09.828Z"
+
+FIRST_EVENT = [
+    (9803471, "{"),
+    (9803513, "  context: {"),
+    (9803710, "    correlationId: '7d8b2dae-9af7-4bf0-b882-5d4f4c2e2d1d',"),
+    (9803977, "  },"),
+    (9804337, "  message: 'Dispatch engine message received',"),
+    (9804642, "}"),
+]
+ACCESS_LINE = (9804660, '::ffff:10.62.150.63 - - "GET /api/v1/preferences/me HTTP/1.1" 200')
+SECOND_EVENT = [
+    (9804684, "{"),
+    (9804726, "  context: {"),
+    (9805084, "    correlationId: '7d8b2dae-9af7-4bf0-b882-5d4f4c2e2d1d'"),
+    (9805182, "  },"),
+    (9805488, "  level: 'info',"),
+    (9805545, "  message: 'Dispatch pipeline started',"),
+    (9805844, "}"),
+]
+
+
+def _line(offset: int, message: str, ts: str = TS) -> dict[str, Any]:
+    return {
+        "_source": {
+            "@timestamp": ts,
+            "message": message,
+            "kubernetes": {"deployment": {"name": NOTIF}, "pod": {"name": f"{NOTIF}-6f7d-8s77v"}},
+            "log": {"offset": offset, "file": {"path": FILE}},
+        },
+    }
+
+
+def _neighbours(lines: list[tuple[int, str]]) -> dict[str, Any]:
+    return _response([_line(o, m) for o, m in lines], total=len(lines))
+
+
+def _joined(lines: list[tuple[int, str]]) -> str:
+    return "\n".join(m for _, m in lines)
+
+
+def test_a_hit_inside_a_split_event_shows_the_whole_event() -> None:
+    hit = _line(*SECOND_EVENT[2])
+    around = _neighbours([*FIRST_EVENT, ACCESS_LINE, *SECOND_EVENT])
+
+    view = render(
+        LogQuery(services=["notification"]),
+        _response([hit], total=1),
+        ServiceMap.load(),
+        now=NOW,
+        neighbours=around,
+    )
+
+    assert [ln.message for ln in view.by_service["notification"]] == [_joined(SECOND_EVENT)]
+
+
+def test_two_hits_in_one_event_show_it_once() -> None:
+    hits = [_line(*SECOND_EVENT[5]), _line(*SECOND_EVENT[2])]
+    around = _neighbours([*FIRST_EVENT, ACCESS_LINE, *SECOND_EVENT])
+
+    view = render(
+        LogQuery(services=["notification"]),
+        _response(hits, total=2),
+        ServiceMap.load(),
+        now=NOW,
+        neighbours=around,
+    )
+
+    assert [ln.message for ln in view.by_service["notification"]] == [_joined(SECOND_EVENT)]

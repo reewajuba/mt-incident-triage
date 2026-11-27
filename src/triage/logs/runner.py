@@ -7,9 +7,10 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from triage.logs.client import DEFAULT_COOKIE_FILE, LogClient
-from triage.logs.compile import compile_query
+from triage.logs.compile import CompiledQuery, compile_neighbours, compile_query
 from triage.logs.query import LogQuery
 from triage.logs.render import LogView, render
 from triage.logs.services import ServiceMap
@@ -53,17 +54,20 @@ class LogSearch:
         now = now or datetime.now(UTC)
         compiled = compile_query(q, self.smap, now=now)
         response = self.client.search(compiled)
-        view = render(q, response, self.smap, now=now)
+        around = compile_neighbours(response.get("hits", {}).get("hits", []), self.smap)
+        neighbours = self.client.search(around) if around is not None else None
+        view = render(q, response, self.smap, now=now, neighbours=neighbours)
         if self.snapshot_dir is not None:
-            view.snapshot = self._save(q, compiled.indices, compiled.body, response, now)
+            view.snapshot = self._save(q, compiled, response, around, neighbours, now)
         return view
 
     def _save(
         self,
         q: LogQuery,
-        indices: list[str],
-        body: dict[str, object],
-        response: dict[str, object],
+        compiled: CompiledQuery,
+        response: dict[str, Any],
+        around: CompiledQuery | None,
+        neighbours: dict[str, Any] | None,
         now: datetime,
     ) -> Path:
         assert self.snapshot_dir is not None
@@ -73,10 +77,16 @@ class LogSearch:
         record = {
             "ran_at": now.isoformat(),
             "query": q.model_dump(mode="json"),
-            "indices": indices,
-            "body": body,
+            "indices": compiled.indices,
+            "body": compiled.body,
             "response": response,
         }
+        if around is not None:
+            record["neighbours"] = {
+                "indices": around.indices,
+                "body": around.body,
+                "response": neighbours,
+            }
         path.write_text(json.dumps(record, indent=1), encoding="utf-8")
         path.chmod(0o600)
         return path
