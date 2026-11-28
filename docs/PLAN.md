@@ -20,7 +20,7 @@ The conversation that produced this plan measured the real workspace at
 > search, chat and MCP `search_logs`; split notification events rebuilt; answers
 > are a digest of problems; `make eval` passes 12/12 question → `LogQuery` cases.
 > DECISION CHANGE to the §5 phase order (see §2): phase 2 is now the cross-service
-> tools (`trace`, `expected_chain`, `find_gap`) over MCP.
+> tools (`timeline`, `expected_chain`, `find_gap`) over MCP.
 
 ## 1. The problem
 
@@ -123,7 +123,7 @@ ticket / one-line complaint
         │
         ▼
 ┌──────────────── LangGraph ────────────────────────────────────────────┐
-│ intake ─► resolve_key ─► trace ─► find_gap ─► read_contract ─► similar │
+│ intake ─► resolve_key ─► timeline ─► find_gap ─► read_contract ─► similar │
 │                                                      │                 │
 │                     report ◄── verify ◄── hypothesize ◄┘               │
 │                        │                                              │
@@ -199,10 +199,10 @@ measurable. Order is fixed; duration is not.
 - **Before building:** measure live whether OpenTelemetry `trace_id` carries
   across services (emailer and mtconnect-api put it on every line), and how many
   notification events (not documents) carry a correlation id. The answers decide
-  what `trace` follows.
+  what `timeline` follows.
 - **Build:** `Evidence` model (ordered Timeline, one entry per Hop, each with
   index, doc id, timestamp, fields kept), built from live searches and their
-  snapshots. `trace(correlation_id)` (or `trace_id`) returns the Timeline across
+  snapshots. `timeline(correlation_id)` (or `trace_id`) returns the Timeline across
   services. `expected_chain(operation)` returns the Hops the catalog expects.
   `find_gap` names the first expected Hop missing from the Timeline. All three
   are read-only MCP tools beside `search_logs`, and `triage-mcp` is registered
@@ -309,7 +309,7 @@ mtf-nextgen/mt-incident-triage/
     policy/                 allowlist, cost ceiling, output guard
     reports/                SQLite + FTS5 store (tier 3)
     cli/                    triage, catalog, logs, chat, evals
-    mcp/                    server: search_logs (phase 1), trace + expected_chain + find_gap (phase 2), triage + get_report (phase 6)
+    mcp/                    server: search_logs (phase 1), timeline + expected_chain + find_gap (phase 2), triage + get_report (phase 6)
   evals/
     logquery.jsonl          phase 1 question → LogQuery cases (`make eval`)
     retrieval.jsonl         phase 4 golden questions over stored reports
@@ -342,7 +342,7 @@ are marked **Answered**.
    Do ordinary `logger.info` lines carry it too? Assumed: yes, as a top-level
    field. **Answered: no.** It is text inside `message`, on ~6% (notification)
    to ~92% (emailer) of lines; the resolver logs `xCorrelationId`. Tracing
-   needs the fallback (`eventId` plus a time window) in phase 3's `trace` node.
+   needs the fallback (`eventId` plus a time window) in phase 3's `timeline` node.
    Note (28 Nov): these shares are per document. The notification service
    splits each event over 10+ documents and only one holds `correlationId`, so
    its per-event share is likely far higher; phase 2 measures it.
