@@ -159,6 +159,8 @@ def test_only_the_shown_fields_are_fetched() -> None:
 # --- Neighbour query: rebuild events the notification service splits over many lines ---
 # Shape from live pre-prod lines, 2026-11-26: util.inspect output, one document per
 # line, all lines of an event in one log file at one millisecond, ordered by log.offset.
+# 2026-11-28: of 524 rebuilt events none spanned more than 1 ms; a 50 ms window
+# pulled in 10,000+ lines from a burst of 300 lines/ms and the request was cut off.
 
 NOTIF_FILE = (
     "/var/log/pods/preprod_cc-031-mt-notification-service-preprod-6f7d4549b4-8s77v/app/0.log"
@@ -191,8 +193,8 @@ def test_neighbour_query_reads_the_same_log_file_around_each_hit() -> None:
                     {
                         "range": {
                             "@timestamp": {
-                                "gte": "2026-11-26T11:10:09.778Z",
-                                "lte": "2026-11-26T11:10:09.878Z",
+                                "gte": "2026-11-26T11:10:09.826Z",
+                                "lte": "2026-11-26T11:10:09.830Z",
                             },
                         },
                     },
@@ -219,3 +221,67 @@ def test_hits_from_one_event_ask_once_and_single_line_services_not_at_all() -> N
     assert compiled is not None
     assert len(compiled.body["query"]["bool"]["should"]) == 1
     assert compile_neighbours(hits[2:], ServiceMap.load()) is None
+
+
+# --- Several filters on a split service ---
+# Live 2026-11-28: correlation id 661e37f0-… alone found 51 notification lines; with
+# level=error, none. `level: 'error'` and `correlationId: '…'` are separate documents
+# of one event, and every filter must match within one document.
+
+CORR = "661e37f0-672b-437a-a09e-1856c2e1ee17"
+DEPLOYMENT = "kubernetes.deployment.name.keyword"
+NOTIF_DEPLOYMENT = {"terms": {DEPLOYMENT: ["cc-031-mt-notification-service-preprod"]}}
+EMAILER_DEPLOYMENT = {"terms": {DEPLOYMENT: ["cc-121-emailer"]}}
+WINDOW = {"range": {"@timestamp": {"gte": "2026-11-25T09:45:00Z", "lte": "2026-11-25T10:00:00Z"}}}
+
+
+def test_a_split_service_is_searched_by_its_id_alone() -> None:
+    q = LogQuery(services=["notification"], correlation_id=CORR, level="error", text="dispatch")
+
+    filters = _filters(compile_query(q, ServiceMap.load(), now=NOW).body)
+
+    assert filters == [
+        WINDOW,
+        {
+            "bool": {
+                "should": [
+                    {"bool": {"filter": [NOTIF_DEPLOYMENT, {"match_phrase": {"message": CORR}}]}},
+                ],
+                "minimum_should_match": 1,
+            },
+        },
+    ]
+
+
+def test_whole_line_services_keep_every_filter_beside_a_split_one() -> None:
+    q = LogQuery(services=["emailer", "notification"], correlation_id=CORR, level="error")
+
+    should = _should(compile_query(q, ServiceMap.load(), now=NOW).body)
+
+    level = {
+        "bool": {
+            "should": [{"match_phrase": {"message": '"level":"error"'}}],
+            "minimum_should_match": 1,
+        },
+    }
+    assert should == [
+        {"bool": {"filter": [EMAILER_DEPLOYMENT, level, {"match_phrase": {"message": CORR}}]}},
+        {"bool": {"filter": [NOTIF_DEPLOYMENT, {"match_phrase": {"message": CORR}}]}},
+    ]
+
+
+def test_a_split_service_without_an_id_is_searched_by_its_words() -> None:
+    q = LogQuery(services=["notification"], level="error", text="dispatch failed")
+
+    should = _should(compile_query(q, ServiceMap.load(), now=NOW).body)
+
+    words = {"match": {"message": {"query": "dispatch failed", "operator": "and"}}}
+    assert should == [{"bool": {"filter": [NOTIF_DEPLOYMENT, words]}}]
+
+
+def test_a_split_service_with_one_filter_is_searched_as_usual() -> None:
+    q = LogQuery(services=["notification"], correlation_id=CORR)
+
+    filters = _filters(compile_query(q, ServiceMap.load(), now=NOW).body)
+
+    assert filters == [NOTIF_DEPLOYMENT, WINDOW, {"match_phrase": {"message": CORR}}]

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from triage.logs.compile import iso, level_phrases
+from triage.logs.compile import event_matches, iso, level_phrases
 from triage.logs.query import LogQuery
 from triage.logs.services import ServiceMap
 
@@ -101,7 +101,8 @@ def render(
 
     Services are ordered by their first line, so the groups read as a Timeline.
     A hit inside an event that the service split over many lines is replaced by
-    the whole event, rebuilt from `neighbours`.
+    the whole event, rebuilt from `neighbours`, and kept only if that event meets
+    every filter (the search could ask a split service by one filter only).
 
     @param q - The query that produced the response
     @param response - Raw `_search` response
@@ -116,9 +117,13 @@ def render(
     files = _by_file(neighbours)
     seen: set[tuple[str, int]] = set()
     lines: list[LogLine] = []
-    for hit in response.get("hits", {}).get("hits", []):
+    hits = response.get("hits", {}).get("hits", [])
+    total = int(response.get("hits", {}).get("total", {}).get("value", len(hits)))
+    dropped = False
+    for hit in hits:
         src = hit.get("_source", {})
         deployment = _get(src, "kubernetes.deployment.name")
+        service = by_deployment.get(deployment, deployment or "unknown")
         message = _get(src, "message")
         path, offset = _get(src, "log.file.path"), _get(src, "log.offset")
         event = _event(files[path], int(offset)) if path in files and offset else None
@@ -127,10 +132,14 @@ def render(
                 continue
             seen.add((path, event[0][0]))
             message = "\n".join(m for _, m in event)
+        svc = smap.services.get(service)
+        if svc is not None and svc.multiline and not event_matches(message, q, svc.logger):
+            dropped = True
+            continue
         lines.append(
             LogLine(
                 timestamp=_get(src, "@timestamp"),
-                service=by_deployment.get(deployment, deployment or "unknown"),
+                service=service,
                 deployment=deployment,
                 pod=_get(src, "kubernetes.pod.name"),
                 message=message,
@@ -139,9 +148,13 @@ def render(
     lines.sort(key=lambda ln: ln.timestamp)
 
     start, end = q.window(now)
+    # The cluster's total counts documents that met the one filter it was asked;
+    # once every one of them was checked here, what was kept is the whole answer.
+    if dropped and len(hits) >= total:
+        total = len(lines)
     view = LogView(
         query=q,
-        total=int(response.get("hits", {}).get("total", {}).get("value", len(lines))),
+        total=total,
         link=dashboards_link(q, smap, now=now),
         window=(iso(start), iso(end)),
     )

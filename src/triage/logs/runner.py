@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import structlog
+
 from triage.logs.client import DEFAULT_COOKIE_FILE, LogClient
 from triage.logs.compile import CompiledQuery, compile_neighbours, compile_query
 from triage.logs.query import LogQuery
@@ -16,6 +18,7 @@ from triage.logs.render import LogView, render
 from triage.logs.services import ServiceMap
 
 SNAPSHOT_DIR = Path.home() / ".triage" / "snapshots" / "logs"
+logger = structlog.get_logger(__name__)
 
 
 class LogSearch:
@@ -56,6 +59,12 @@ class LogSearch:
         response = self.client.search(compiled)
         around = compile_neighbours(response.get("hits", {}).get("hits", []), self.smap)
         neighbours = self.client.search(around) if around is not None else None
+        if neighbours is not None:
+            found = neighbours.get("hits", {})
+            total = int(found.get("total", {}).get("value", 0))
+            if total > len(found.get("hits", [])):
+                # Events cut off here cannot be rebuilt or checked against every filter.
+                logger.warning("neighbours_cut_off", lines=total, returned=len(found["hits"]))
         view = render(q, response, self.smap, now=now, neighbours=neighbours)
         if self.snapshot_dir is not None:
             view.snapshot = self._save(q, compiled, response, around, neighbours, now)

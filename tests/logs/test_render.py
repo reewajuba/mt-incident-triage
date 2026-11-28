@@ -162,3 +162,39 @@ def test_two_hits_in_one_event_show_it_once() -> None:
     )
 
     assert [ln.message for ln in view.by_service["notification"]] == [_joined(SECOND_EVENT)]
+
+
+# --- Several filters on a split service: the search asks by the id alone, so the
+# rebuilt event must meet every other filter. Shape from live pre-prod, 2026-11-27.
+
+CORR = "7d8b2dae-9af7-4bf0-b882-5d4f4c2e2d1d"
+ERROR_EVENT = [
+    (9806000, "{"),
+    (9806042, "  context: {"),
+    (9806100, f"    correlationId: '{CORR}',"),
+    (9806200, "    error: 'Dispatch failed for triggers: B-4'"),
+    (9806300, "  },"),
+    (9806400, "  level: 'error',"),
+    (9806500, "  message: 'Dispatch pipeline failed',"),
+    (9806600, "}"),
+]
+
+
+def test_a_split_event_is_shown_only_when_the_whole_event_meets_every_filter() -> None:
+    q = LogQuery(services=["notification"], correlation_id=CORR, level="error", text="failed B-4")
+    hits = [_line(*SECOND_EVENT[2]), _line(*ERROR_EVENT[2])]
+    around = _neighbours([*SECOND_EVENT, *ERROR_EVENT])
+
+    view = render(q, _response(hits, total=2), ServiceMap.load(), now=NOW, neighbours=around)
+
+    assert [ln.message for ln in view.by_service["notification"]] == [_joined(ERROR_EVENT)]
+    # Every matching document was fetched, so the one event kept is the whole answer.
+    assert view.total == 1
+
+
+def test_a_split_hit_without_its_event_must_meet_every_filter_by_itself() -> None:
+    q = LogQuery(services=["notification"], correlation_id=CORR, level="error")
+
+    view = render(q, _response([_line(*ERROR_EVENT[2])], total=1), ServiceMap.load(), now=NOW)
+
+    assert view.by_service == {}
