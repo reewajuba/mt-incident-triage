@@ -14,6 +14,7 @@ from rich.console import Console
 
 from triage.logs import LogQuery, UnknownServiceError, compile_query
 from triage.logs.client import LogSourceError, SessionExpiredError
+from triage.logs.digest import format_digest, format_problem, problems
 from triage.logs.render import LogView, format_text
 from triage.logs.runner import LogSearch
 
@@ -35,8 +36,8 @@ def parse_last(value: str) -> int:
     return int(m.group(1)) * _UNITS[m.group(2) or "m"]
 
 
-def _print(view: LogView) -> None:
-    console.print(format_text(view), markup=False, highlight=False, soft_wrap=True)
+def _print(text: str) -> None:
+    console.print(text, markup=False, highlight=False, soft_wrap=True)
 
 
 def _run(search: LogSearch, q: LogQuery) -> LogView | None:
@@ -73,6 +74,10 @@ def logs_cmd(
     show_query: Annotated[
         bool,
         typer.Option("--show-query", help="Print the compiled query; send nothing"),
+    ] = False,
+    raw: Annotated[
+        bool,
+        typer.Option("--raw", help="Every line per service instead of the digest"),
     ] = False,
 ) -> None:
     """Search the live logs (read-only) with explicit filters."""
@@ -111,13 +116,16 @@ def logs_cmd(
     view = _run(search, q)
     if view is None:
         raise typer.Exit(1)
-    _print(view)
+    _print(format_text(view) if raw else format_digest(view, hint="--raw shows every line."))
 
 
 _HELP = """Ask for logs in plain words, e.g.
   errors in the resolver in preprod in the last hour
   notification logs for correlation id 3f2a…   then: only errors · now the emailer · explain
-Commands: /query (show the current LogQuery)  /link  /help  /quit"""
+After an answer: show N (one problem in full) · explain N (ask the model about one problem)
+Commands: /raw (every line)  /query (the current LogQuery)  /link  /help  /quit"""
+_CHAT_HINT = "Next: show 1 · explain 1 · /raw (every line) · /link"
+_PROBLEM_COMMAND = re.compile(r"/?(show|explain)\s+(\d+)", re.IGNORECASE)
 
 
 async def _chat() -> None:
@@ -151,6 +159,23 @@ async def _chat() -> None:
             if question == "/link":
                 console.print(last_view.link if last_view else "no results yet", highlight=False)
                 continue
+            if question == "/raw":
+                _print(format_text(last_view) if last_view else "no results yet")
+                continue
+            command = _PROBLEM_COMMAND.fullmatch(question)
+            if command:
+                found = problems(last_view) if last_view else []
+                number = int(command.group(2))
+                if not 1 <= number <= len(found):
+                    console.print(f"No problem {number}: the last answer has {len(found)}.")
+                elif command.group(1).lower() == "show":
+                    _print(format_problem(found[number - 1], number))
+                else:
+                    assert last_view is not None
+                    with console.status("reading the lines…"):
+                        answer = await explain(question, last_view, llm, problem=found[number - 1])
+                    console.print(answer, highlight=False)
+                continue
             try:
                 turn = await plan_turn(question, previous, llm, search.smap, now=datetime.now(UTC))
             except ChatError as exc:
@@ -175,7 +200,7 @@ async def _chat() -> None:
                 view = await asyncio.to_thread(_run, search, turn.query)
             if view is not None:
                 previous, last_view = turn.query, view
-                _print(view)
+                _print(format_digest(view, hint=_CHAT_HINT))
 
 
 def chat_cmd() -> None:

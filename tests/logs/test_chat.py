@@ -15,7 +15,17 @@ import pytest
 
 from triage.core.llm import LLMProvider, LLMResponse
 from triage.logs import LogQuery, ServiceMap
-from triage.logs.chat import ChatError, ExplainTurn, ReplyTurn, SearchTurn, Turn, plan_turn
+from triage.logs.chat import (
+    ChatError,
+    ExplainTurn,
+    ReplyTurn,
+    SearchTurn,
+    Turn,
+    explain,
+    plan_turn,
+)
+from triage.logs.digest import problems
+from triage.logs.render import LogView, render
 
 NOW = datetime(2026, 11, 25, 10, 0, 0, tzinfo=UTC)
 
@@ -131,3 +141,44 @@ async def test_explain_and_reply_are_not_searches() -> None:
     assert isinstance(explain, ExplainTurn)
     assert isinstance(reply, ReplyTurn)
     assert reply.text == "Which env?"
+
+
+def _view() -> LogView:
+    def hit(ts: str, deployment: str, message: str) -> dict[str, Any]:
+        return {
+            "_source": {
+                "@timestamp": ts,
+                "message": message,
+                "kubernetes": {"deployment": {"name": deployment}, "pod": {"name": "p-1-a"}},
+            },
+        }
+
+    template = '{"message":"Template missing","level":"error"}'
+    auth = '{"message":"Auth failed","level":"error"}'
+    hits = [
+        hit("2026-11-25T09:58:00Z", "cc-121-emailer", template),
+        hit("2026-11-25T09:59:00Z", "cc-121-emailer", template),
+        hit("2026-11-25T09:59:30Z", "cc-125-mtconnect-api", auth),
+    ]
+    response = {"hits": {"total": {"value": 3}, "hits": hits}}
+    return render(LogQuery(level="error"), response, ServiceMap.load(), now=NOW)
+
+
+async def test_explain_sends_the_digest_with_one_example_per_problem() -> None:
+    llm = ScriptedLLM("Two problems.")
+
+    await explain("what is wrong?", _view(), llm)
+
+    assert "1. emailer" in llm.prompts[0]
+    assert "2. mtconnect-api" in llm.prompts[0]
+    assert llm.prompts[0].count('"message":"Template missing"') == 1
+
+
+async def test_explain_of_one_problem_sends_only_its_lines() -> None:
+    llm = ScriptedLLM("The template is missing.")
+    view = _view()
+
+    await explain("explain 1", view, llm, problem=problems(view)[0])
+
+    assert llm.prompts[0].count('"message":"Template missing"') == 2
+    assert "Auth failed" not in llm.prompts[0]

@@ -16,10 +16,13 @@ from pydantic import ValidationError
 from triage.core.logging import setup_logging
 from triage.logs import LogQuery, UnknownServiceError
 from triage.logs.client import LogSourceError, NotAllowedError, SessionExpiredError
+from triage.logs.digest import format_digest
 from triage.logs.query import Level
 from triage.logs.render import format_text
 from triage.logs.runner import LogSearch
 from triage.mcp.envelope import ok
+
+_HINT = "Call again with raw=true for every line, or narrow by correlation_id or text."
 
 server = MCPServer(
     "triage",
@@ -51,9 +54,12 @@ async def search_logs(
     text: str | None = None,
     limit: int = 100,
     newest_first: bool = True,
+    raw: bool = False,
 ) -> dict[str, Any]:
-    """Search live application logs (read-only) and return lines grouped per service.
+    """Search live application logs (read-only) and return a digest of what matched.
 
+    The digest groups the lines into numbered problems (service, headline, detail,
+    count, time span, correlation ids). raw=true returns every line per service instead.
     Services: notification, resolver, emailer, mtconnect-api (aliases accepted).
     Envs: preprod (default), qa, everest, and team envs per service.
     Times are UTC. Correlation id, user, org, Operation and text match as phrases
@@ -90,8 +96,9 @@ async def search_logs(
         )
     except (NotAllowedError, LogSourceError) as exc:
         return _failure("log_source_failed", str(exc), "Retry later or narrow the window.")
+    text = format_text(view) if raw else format_digest(view, hint=_HINT)
     return ok(
-        format_text(view),
+        text,
         total=view.total,
         shown=view.shown,
         dashboards_link=view.link,
