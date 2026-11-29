@@ -18,6 +18,10 @@ from triage.logs.services import ServiceMap
 _TRACE_ID = re.compile(r"trace_id[\"']?\s*[:=]\s*[\"']?([0-9a-f]{32})")
 # The resolver names the Operation of the event it received.
 _OPERATION = re.compile(r"sourceOperation[\"']?\s*:\s*[\"'](\w+)[\"']")
+# The emailer names the template: "templateKey: en_notifX" or "template: enNotifX".
+_TEMPLATE = re.compile(r"\btemplate(?:Key)?:\s*([A-Za-z_]+)")
+# The locale prefix the emailer adds to the catalog's template key.
+_LOCALE = re.compile(r"^[a-z]{2}(?:_(?=[a-z])|(?=[A-Z]))")
 MAX_TRACES = 3
 ANCHOR_LIMIT = 200
 TRACE_LIMIT = 500
@@ -47,6 +51,7 @@ class Timeline:
     correlation_id: str
     entries: list[Entry] = field(default_factory=list)
     operation: str = ""
+    template: str = ""  # the catalog's template key, locale prefix removed
 
     @property
     def hops(self) -> list[str]:
@@ -104,6 +109,8 @@ def build_timelines(
         )
         if not timeline.operation and (m := _OPERATION.search(line.message)):
             timeline.operation = m.group(1)
+        if not timeline.template and line.service == "emailer":
+            timeline.template = _template(f.headline)
         timeline.entries.append(
             Entry(
                 timestamp=line.timestamp,
@@ -115,6 +122,14 @@ def build_timelines(
             ),
         )
     return list(timelines.values())
+
+
+def _template(headline: str) -> str:
+    m = _TEMPLATE.search(headline)
+    if not m:
+        return ""
+    key = _LOCALE.sub("", m.group(1))
+    return key[:1].lower() + key[1:]
 
 
 def _hop(smap: ServiceMap | None, service: str, headline: str) -> str:

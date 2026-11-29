@@ -44,7 +44,7 @@ _Avoid_: capture, dump, evidence file
 ### The diagnosis
 
 **Gap**:
-The first Hop in the Expected chain that is either absent from the Timeline or present but contradicting its contract.
+The first Hop in the Expected chain after the furthest one the Timeline shows, or a shown Hop that contradicts its contract. A later Hop proves the earlier ones happened, even when a trace starts mid-chain.
 _Avoid_: failure point, break, missing hop
 
 **Gap kind**:

@@ -6,8 +6,16 @@ operations of the live trace 788bbf41… (exportReportingFonts, exportCompleted)
 
 from __future__ import annotations
 
-from triage.catalog.models import Enricher, OperationEntry, TemplateMapping, TriggerRow
-from triage.diagnosis.gap import expected_chain, find_gap
+from pathlib import Path
+
+from triage.catalog.models import (
+    Catalog,
+    Enricher,
+    OperationEntry,
+    TemplateMapping,
+    TriggerRow,
+)
+from triage.diagnosis.gap import expected_chain, find_gap, template_chain
 from triage.logs.timeline import Entry, Timeline
 
 ENRICHER = "mt-audit-log-resolver-service/src/enrichment"
@@ -51,6 +59,20 @@ def test_an_enriched_operation_without_a_trigger_row_ends_at_enriched() -> None:
     assert expected_chain(EXPORT_REPORTING_FONTS) == ["RAW_PUBLISHED", "ENRICHED"]
 
 
+def test_an_email_template_without_an_operation_expects_the_email_hops() -> None:
+    # notifByofLicenceWarning was renamed by a notification-service migration (A-6 ->
+    # notifGlobalByofLicenceExpiring); the catalog of 29 Nov does not know it.
+    catalog = Catalog(
+        group="mtf-nextgen",
+        root=Path(".."),
+        operations={"exportCompleted": EXPORT_COMPLETED},
+    )
+    email = ["DISPATCH_INBOUND", "EMAIL_PUBLISHED", "EMAIL_SENT"]
+
+    assert template_chain(catalog, "notifExportReady") == (email, True)
+    assert template_chain(catalog, "notifByofLicenceWarning") == (email, False)
+
+
 def _timeline(*hops: tuple[str, str, str]) -> Timeline:
     """Entries as (service, hop, headline); "" hop for a line that proves none."""
     return Timeline(
@@ -88,6 +110,20 @@ def test_the_first_expected_hop_not_observed_is_the_gap() -> None:
     assert (gap.hop, gap.kind, gap.after) == ("EMAIL_SENT", "missing", "EMAIL_PUBLISHED")
     assert gap.last_seen is not None
     assert gap.last_seen.ref == "telegraf-2026.11.27/doc-3"
+
+
+def test_a_trace_that_starts_mid_chain_has_its_gap_after_the_furthest_hop() -> None:
+    # Shape of a4c05378…, 27 Nov: the trace holds emailer lines only. The emailer
+    # received the email (EMAIL_PUBLISHED) and failed on the template.
+    timeline = _timeline(
+        ("emailer", "EMAIL_PUBLISHED", "Message recieved on queue: mtf_email_consumer:email"),
+        ("emailer", "", "Template missing for templateKey: en_notifByofLicenceWarning"),
+    )
+
+    gap = find_gap(timeline, expected_chain(EXPORT_COMPLETED))
+
+    assert gap is not None
+    assert (gap.hop, gap.after) == ("EMAIL_SENT", "EMAIL_PUBLISHED")
 
 
 def test_a_timeline_that_shows_every_expected_hop_has_no_gap() -> None:

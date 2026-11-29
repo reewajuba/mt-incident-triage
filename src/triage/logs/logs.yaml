@@ -52,7 +52,10 @@ services:
     correlation_key: correlationId        # on ~92% of preprod lines
     indices: [telegraf-*]
     # EMAIL_SENT: the email service accepted the email (not a validator Hop). Checked in src.
+    # Receiving an email proves it was published, as the resolver's receipt proves
+    # RAW_PUBLISHED (owner, 2026-11-29). "recieved" is how the emailer spells it.
     hops:
+      - {hop: EMAIL_PUBLISHED, starts_with: "Message recieved on queue: mtf_email_consumer:email"}
       - {hop: EMAIL_SENT, starts_with: "Message sent:"}
       - {hop: DLQ, starts_with: "ValidationException directly moves to DLQ"}
     deployments:

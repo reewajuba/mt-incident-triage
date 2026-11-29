@@ -42,20 +42,42 @@ def expected_chain(entry: OperationEntry) -> list[HopName]:
     return chain
 
 
+def template_chain(catalog: Catalog, template: str) -> tuple[list[HopName], bool]:
+    """The email part of the chain, for a Timeline that names a template but no Operation.
+
+    Some emails reach the emailer without passing the resolver in the same trace,
+    so only the template says what was meant to happen.
+
+    @param catalog - The operation catalog
+    @param template - The template key, locale prefix removed
+    @returns The expected Hops, and whether any trigger row or template map knows the key
+    """
+    key = template.lower()
+    rows = [r for e in catalog.operations.values() for r in e.triggers]
+    rows += catalog.unrouted_triggers
+    known = any(key in (t.lower() for t in r.template_keys) for r in rows) or any(
+        t.template_key.lower() == key for e in catalog.operations.values() for t in e.templates
+    )
+    return ["DISPATCH_INBOUND", "EMAIL_PUBLISHED", "EMAIL_SENT"], known
+
+
 def find_gap(timeline: Timeline, chain: list[HopName]) -> Gap | None:
-    """Compare a Timeline with its Expected chain.
+    """Compare a Timeline with its Expected chain: the Gap is the first expected Hop
+    after the furthest one observed.
 
     @param timeline - The observed Timeline (entries labelled with Hops)
     @param chain - The Expected chain of its Operation
     @returns The Gap, or None when every expected Hop was observed
     """
     proof = {e.hop: e for e in timeline.entries if e.hop}
-    after = ""
-    for hop in chain:
-        if hop not in proof:
-            return Gap(hop=hop, kind="missing", after=after, last_seen=proof.get(after))
-        after = hop
-    return None
+    # A later Hop proves the earlier ones happened (a trace can start mid-chain),
+    # so the Gap is the Hop right after the furthest one observed.
+    reached = [i for i, hop in enumerate(chain) if hop in proof]
+    nxt = reached[-1] + 1 if reached else 0
+    if nxt == len(chain):
+        return None
+    after = chain[nxt - 1] if nxt else ""
+    return Gap(hop=chain[nxt], kind="missing", after=after, last_seen=proof.get(after))
 
 
 def load_catalog() -> Catalog | None:
@@ -76,13 +98,26 @@ def describe(timeline: Timeline, catalog: Catalog | None) -> str:
     """
     if catalog is None:
         return "  Expected chain: no catalog (run: triage catalog build)"
-    if not timeline.operation:
-        return "  Operation: not named on these lines (the resolver logs it); no Expected chain"
-    entry = catalog.lookup(timeline.operation)
-    if entry is None:
+    entry = catalog.lookup(timeline.operation) if timeline.operation else None
+    if entry is not None:
+        chain = expected_chain(entry)
+        lines = [f"  Operation {timeline.operation} · Expected: {' → '.join(chain)}"]
+    elif timeline.template:
+        chain, known = template_chain(catalog, timeline.template)
+        source = "on a trigger row" if known else "not in the catalog: renamed or removed?"
+        operation = (
+            f"Operation {timeline.operation} not in the catalog"
+            if timeline.operation
+            else "No Operation named"
+        )
+        lines = [
+            f"  {operation}; template {timeline.template} ({source}) · "
+            f"Expected: {' → '.join(chain)}",
+        ]
+    elif timeline.operation:
         return f"  Operation {timeline.operation}: not in the catalog; no Expected chain"
-    chain = expected_chain(entry)
-    lines = [f"  Operation {timeline.operation} · Expected: {' → '.join(chain)}"]
+    else:
+        return "  Operation: not named on these lines (the resolver logs it); no Expected chain"
     gap = find_gap(timeline, chain)
     if gap is None:
         lines.append("  No Gap: every expected Hop was observed")

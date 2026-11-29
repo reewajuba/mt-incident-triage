@@ -168,6 +168,26 @@ def test_a_timeline_knows_its_operation_from_the_resolver_lines() -> None:
     assert timeline.operation == "exportReportingFonts"
 
 
+def test_the_emailer_receiving_an_email_proves_it_was_published() -> None:
+    received = "Message recieved on queue: mtf_email_consumer:email Message:{}"  # as logged
+
+    (timeline,) = build_timelines([_line("23:55:12.286", "emailer", _emailer(received))], TRACE,
+                                  ServiceMap.load())
+
+    assert timeline.hops == ["EMAIL_PUBLISHED"]
+
+
+def test_a_timeline_knows_the_email_template_the_emailer_names() -> None:
+    missing = "Template missing for templateKey: en_notifByofLicenceWarning with no fallback"
+    sent = "Message sent: 010001a227f21039 template: enNotifExportReady toEmails: "
+
+    (failed,) = build_timelines([_line("23:55:12.290", "emailer", _emailer(missing))], TRACE)
+    (delivered,) = build_timelines([_line("15:35:05.255", "emailer", _emailer(sent))], TRACE)
+
+    assert failed.template == "notifByofLicenceWarning"
+    assert delivered.template == "notifExportReady"
+
+
 def test_each_entry_points_at_its_document_in_the_log_store() -> None:
     ref = "telegraf-2026.11.29/kX3c-5MBb2bC9V1f0aQe"
     line = _line("15:35:04.973", "emailer", _emailer("Preparing email"), ref=ref)
