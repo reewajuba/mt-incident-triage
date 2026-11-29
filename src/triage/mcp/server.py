@@ -1,7 +1,8 @@
 """MCP server: the log query tool for Claude Code, Cursor or any MCP client.
 
 Run with `triage-mcp` (stdio). Every reply uses the envelope from
-`triage.mcp.envelope`, so "found nothing" and "could not search" never look alike.
+`triage.mcp.envelope`, so "found nothing" and "could not search" never look alike,
+and every log text passes through `redact` first: the client's model reads it.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import ValidationError
 
 from triage.core.logging import setup_logging
+from triage.evidence.redact import redact
 from triage.logs import LogQuery, UnknownServiceError
 from triage.logs.client import LogSourceError, NotAllowedError, SessionExpiredError
 from triage.logs.compile import iso
@@ -101,7 +103,7 @@ async def search_logs(
         return _failure("log_source_failed", str(exc), "Retry later or narrow the window.")
     text = format_text(view) if raw else format_digest(view, hint=_HINT)
     return ok(
-        text,
+        redact(text),
         total=view.total,
         shown=view.shown,
         dashboards_link=view.link,
@@ -156,8 +158,9 @@ async def timeline(
     except (NotAllowedError, LogSourceError) as exc:
         return _failure("log_source_failed", str(exc), "Retry later or narrow the window.")
     since, until = window.window(datetime.now(UTC))
+    text = format_timelines(found, asked=correlation_id or "", window=(iso(since), iso(until)))
     return ok(
-        format_timelines(found, asked=correlation_id or "", window=(iso(since), iso(until))),
+        redact(text),
         timelines=len(found),
         correlation_ids=[t.correlation_id for t in found],
         trace_ids=sorted({t.trace_id for t in found if t.trace_id}),

@@ -14,6 +14,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ValidationError
 
 from triage.core.llm import LLMProvider
+from triage.evidence.redact import redact
 from triage.logs.digest import Problem, format_problems, problems
 from triage.logs.query import LogQuery
 from triage.logs.render import LogLine, LogView
@@ -202,7 +203,8 @@ async def explain(
     )
     prompt = (
         f"Query: {view.query.model_dump_json(exclude_defaults=True)}\n"
-        f"{view.shown} of {view.total} matching lines.\n{evidence}\n\nQuestion: {question}"
+        f"{view.shown} of {view.total} matching lines.\n{redact(evidence)}\n\n"
+        f"Question: {question}"
     )
     response = await llm.generate(prompt, system=system, temperature=0.2)
     return response.text
