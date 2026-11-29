@@ -7,11 +7,23 @@ its Kubernetes deployment name. The map lives in `logs.yaml` beside this file.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel
 
 DEFAULT_MAP = Path(__file__).with_name("logs.yaml")
+
+HopName = Literal[
+    "RAW_PUBLISHED",
+    "ENRICHED",
+    "DISPATCH_INBOUND",
+    "NOTIFICATION_CREATED",
+    "BEACON_SENT",
+    "EMAIL_PUBLISHED",
+    "EMAIL_SENT",
+    "DLQ",
+]
 
 
 class UnknownServiceError(ValueError):
@@ -26,6 +38,13 @@ class Dashboards(BaseModel):
     tls_name: str | None = None
 
 
+class HopRule(BaseModel):
+    """A log line whose headline starts with `starts_with` proves the service reached `hop`."""
+
+    hop: HopName
+    starts_with: str
+
+
 class Service(BaseModel):
     """One service's log location."""
 
@@ -37,6 +56,15 @@ class Service(BaseModel):
     # True when the service prints one event over many lines (util.inspect) and the
     # shipper stores each line as its own document; the tool joins them back.
     multiline: bool = False
+    hops: list[HopRule] = []
+
+    def hop_of(self, headline: str) -> str:
+        """The Hop a log line proves, or "" when it proves none.
+
+        @param headline - The line's headline (its message text)
+        @returns The Hop name, or ""
+        """
+        return next((r.hop for r in self.hops if headline.startswith(r.starts_with)), "")
 
 
 class ServiceMap(BaseModel):

@@ -20,6 +20,12 @@ services:
     correlation_key: correlationId        # on ~6% of preprod lines (2026-11-24)
     indices: [mtf-authorizer-app-*]       # ~87% of this index is notification-service logs
     multiline: true                       # util.inspect objects, one document per line (2026-11-26)
+    # Hops: the log line that proves each, checked in mt-notification-service/src (2026-11-29).
+    hops:
+      - {hop: DISPATCH_INBOUND, starts_with: "Dispatch engine message received"}
+      - {hop: NOTIFICATION_CREATED, starts_with: "Notification row inserted"}
+      - {hop: BEACON_SENT, starts_with: "Beacon signal request succeeded"}
+      - {hop: EMAIL_PUBLISHED, starts_with: "Email dispatched to MTF emailer exchange"}
     deployments:
       preprod: cc-031-mt-notification-service-preprod
       qa: cc-031-mt-notification-service-qa
@@ -30,6 +36,11 @@ services:
     logger: pino
     correlation_key: xCorrelationId       # on ~32% of preprod lines
     indices: [telegraf-*]                 # telegraf-* is the catch-all for app logs, not only metrics
+    # mtconnect-api does not log its raw publish; the resolver receiving it is the
+    # earliest evidence of RAW_PUBLISHED (owner, 2026-11-29). Checked in its src.
+    hops:
+      - {hop: RAW_PUBLISHED, starts_with: "Audit resolver event received"}
+      - {hop: ENRICHED, starts_with: "Published enriched audit event"}
     deployments:
       preprod: cc-031-mt-audit-log-resolver-service-preprod
       qa: cc-031-mt-audit-log-resolver-service-qa
@@ -40,6 +51,10 @@ services:
     logger: mt-logger-v3
     correlation_key: correlationId        # on ~92% of preprod lines
     indices: [telegraf-*]
+    # EMAIL_SENT: the email service accepted the email (not a validator Hop). Checked in src.
+    hops:
+      - {hop: EMAIL_SENT, starts_with: "Message sent:"}
+      - {hop: DLQ, starts_with: "ValidationException directly moves to DLQ"}
     deployments:
       preprod: cc-121-emailer             # no env suffix; namespace preprod, checked live 2026-11-26
       qa: cc-121-emailer-qa

@@ -16,7 +16,7 @@ The ordered hops an Operation's notification should pass through, derived from t
 _Avoid_: flow definition, contract path
 
 **Hop**:
-One pipeline stage observing a single event, named as the flow validator names it: `RAW_PUBLISHED`, `ENRICHED`, `DISPATCH_INBOUND`, `NOTIFICATION_CREATED`, `BEACON_SENT`, `EMAIL_PUBLISHED`, `DLQ`.
+One pipeline stage observing a single event, named as the flow validator names it: `RAW_PUBLISHED`, `ENRICHED`, `DISPATCH_INBOUND`, `NOTIFICATION_CREATED`, `BEACON_SENT`, `EMAIL_PUBLISHED`, `DLQ`; plus `EMAIL_SENT`, the email service accepting the email, which the validator does not observe.
 _Avoid_: step, service hop, span
 
 **Timeline**:

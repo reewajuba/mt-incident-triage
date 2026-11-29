@@ -10,6 +10,7 @@ from triage.logs.digest import read_line
 from triage.logs.query import LogQuery
 from triage.logs.render import LogLine, LogView
 from triage.logs.runner import LogSearch
+from triage.logs.services import ServiceMap
 
 # Trace context is propagated through RabbitMQ (measured 2026-11-29): one trace_id
 # spans mtconnect-api, resolver, notification and emailer.
@@ -32,6 +33,7 @@ class Entry:
     headline: str
     level: str
     ref: str
+    hop: str = ""
 
 
 @dataclass
@@ -41,6 +43,15 @@ class Timeline:
     trace_id: str
     correlation_id: str
     entries: list[Entry] = field(default_factory=list)
+
+    @property
+    def hops(self) -> list[str]:
+        """The Hops this Timeline reached, in the order they were first seen."""
+        reached: list[str] = []
+        for e in self.entries:
+            if e.hop and e.hop not in reached:
+                reached.append(e.hop)
+        return reached
 
 
 def _order(line: LogLine) -> tuple[str, int]:
@@ -63,11 +74,16 @@ def _fill_from_neighbours(services: list[str], ids: list[str]) -> list[str]:
     return filled
 
 
-def build_timelines(lines: list[LogLine], trace_id: str) -> list[Timeline]:
+def build_timelines(
+    lines: list[LogLine],
+    trace_id: str,
+    smap: ServiceMap | None = None,
+) -> list[Timeline]:
     """Split the lines of one trace into Timelines, one per correlation id.
 
     @param lines - The trace's log lines, in any order (rebuilt events count as one line)
     @param trace_id - The trace they belong to
+    @param smap - The service map; with it, lines that prove a Hop are labelled
     @returns Timelines ordered by their first line, each oldest first
     """
     ordered = sorted(lines, key=_order)
@@ -89,9 +105,15 @@ def build_timelines(lines: list[LogLine], trace_id: str) -> list[Timeline]:
                 headline=f.headline,
                 level=f.level,
                 ref=line.ref,
+                hop=_hop(smap, line.service, f.headline),
             ),
         )
     return list(timelines.values())
+
+
+def _hop(smap: ServiceMap | None, service: str, headline: str) -> str:
+    svc = smap.services.get(service) if smap else None
+    return svc.hop_of(headline) if svc else ""
 
 
 def _lines(view: LogView) -> list[LogLine]:
@@ -155,10 +177,10 @@ def find_timelines(
         anchor = oldest_first(correlation_id=correlation_id, limit=ANCHOR_LIMIT)
         traces = _trace_ids(anchor)[:MAX_TRACES]
         if not traces:
-            return build_timelines(anchor, "") if anchor else []
+            return build_timelines(anchor, "", search.smap) if anchor else []
     timelines: list[Timeline] = []
     for tid in traces:
-        timelines += build_timelines(oldest_first(text=tid, limit=TRACE_LIMIT), tid)
+        timelines += build_timelines(oldest_first(text=tid, limit=TRACE_LIMIT), tid, search.smap)
     return sorted(timelines, key=lambda t: t.entries[0].timestamp)
 
 
@@ -193,10 +215,12 @@ def format_timelines(
         head = (
             f"Timeline {t.correlation_id or '(no correlation id)'}{mark}\n"
             f"  trace {t.trace_id or '(none found)'} · {len(t.entries)} lines · "
-            f"{first[:10]} {first[11:23]} → {last[11:23]} UTC · {' → '.join(services)}"
+            f"{first[:10]} {first[11:23]} → {last[11:23]} UTC · {' → '.join(services)}\n"
+            f"  Hops: {' → '.join(t.hops) or 'none recognised'}"
         )
         rows = [
-            f"  {e.timestamp[11:23]}  {e.service:<13} {e.level:<5} {e.headline[:110]}  [{e.ref}]"
+            f"  {e.timestamp[11:23]}  {e.service:<13} {e.level:<5} {e.hop:<20} "
+            f"{e.headline[:100]}  [{e.ref}]"
             for e in t.entries
         ]
         blocks.append("\n".join([head, *rows]))

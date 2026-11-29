@@ -7,6 +7,7 @@ exportCompleted event (correlation id b7345d6b…), across all four services.
 
 from __future__ import annotations
 
+from triage.logs import ServiceMap
 from triage.logs.render import LogLine
 from triage.logs.timeline import build_timelines
 
@@ -112,6 +113,40 @@ def test_a_request_and_its_completion_in_one_trace_are_two_timelines() -> None:
         ("resolver", "Published enriched audit event"),
         ("notification", "Dispatch engine message received"),
         ("resolver", "Slack success notification sent"),
+    ]
+
+
+def test_each_line_that_proves_a_hop_is_labelled_with_it() -> None:
+    # The log lines each Hop is read from were checked in the services' source, 2026-11-29.
+    sent = "Message sent: 010001a227f21039-adae1583 template: enNotifExportReady toEmails: "
+    lines = [
+        _line("15:35:04.421", "resolver", _pino("Audit resolver event received", COMPLETED, 20)),
+        _line("15:35:04.588", "resolver", _pino("Published enriched audit event", COMPLETED)),
+        _line("15:35:04.588", "notification", _inspect("Dispatch engine message received")),
+        _line("15:35:04.642", "notification", _inspect("Preference gate applied")),
+        _line("15:35:04.662", "notification", _inspect("Email dispatched to MTF emailer exchange")),
+        _line("15:35:04.698", "notification", _inspect("Beacon signal request succeeded")),
+        _line("15:35:05.255", "emailer", _emailer(sent + "jane.doe@example.com")),
+    ]
+
+    (timeline,) = build_timelines(lines, TRACE, ServiceMap.load())
+
+    assert [e.hop for e in timeline.entries] == [
+        "RAW_PUBLISHED",
+        "ENRICHED",
+        "DISPATCH_INBOUND",
+        "",
+        "EMAIL_PUBLISHED",
+        "BEACON_SENT",
+        "EMAIL_SENT",
+    ]
+    assert timeline.hops == [
+        "RAW_PUBLISHED",
+        "ENRICHED",
+        "DISPATCH_INBOUND",
+        "EMAIL_PUBLISHED",
+        "BEACON_SENT",
+        "EMAIL_SENT",
     ]
 
 
