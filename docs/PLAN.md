@@ -196,10 +196,10 @@ measurable. Order is fixed; duration is not.
 
 ### Phase 2 — Timeline and gap tools over live logs, via MCP (DECISION CHANGE, 28 Nov 2026)
 
-- **Before building:** measure live whether OpenTelemetry `trace_id` carries
-  across services (emailer and mtconnect-api put it on every line), and how many
-  notification events (not documents) carry a correlation id. The answers decide
-  what `timeline` follows.
+- **Before building (done 29 Nov, §9 item 2):** `trace_id` spans all four
+  services, so `timeline` starts from the ticket's id (correlation, user or org),
+  finds a line that also holds a `trace_id`, then fetches every line with that
+  `trace_id`. One trace can hold several events; they are told apart by `eventId`.
 - **Build:** `Evidence` model (ordered Timeline, one entry per Hop, each with
   index, doc id, timestamp, fields kept), built from live searches and their
   snapshots. `timeline(correlation_id)` (or `trace_id`) returns the Timeline across
@@ -343,9 +343,15 @@ are marked **Answered**.
    field. **Answered: no.** It is text inside `message`, on ~6% (notification)
    to ~92% (emailer) of lines; the resolver logs `xCorrelationId`. Tracing
    needs the fallback (`eventId` plus a time window) in phase 3's `timeline` node.
-   Note (28 Nov): these shares are per document. The notification service
-   splits each event over 10+ documents and only one holds `correlationId`, so
-   its per-event share is likely far higher; phase 2 measures it.
+   **Measured 29 Nov:** these shares are per document. Per event, 28 of 28
+   notification events in a 3-hour pre-prod sample carry `correlationId`; the
+   lines without one are HTTP access lines. OpenTelemetry `trace_id` spans the
+   services: each of 4 `trace_id`s taken from emailer lines appears in
+   mtconnect-api, resolver, notification and emailer lines (every returned line
+   held the id). The instrumentation is not in the service repos; it is added at
+   deploy time and carries the context through RabbitMQ. `trace_id` is on every
+   emailer and mtconnect-api line and in notification events, so the Timeline
+   follows `trace_id`; the `eventId`-plus-window fallback is for traces not found.
 3. **Retention window.** Assumed: 30 days. This sets how old a ticket can be
    and still become an eval case before its evidence is snapshotted. Seen:
    about 30 daily indices per service, which fits.
