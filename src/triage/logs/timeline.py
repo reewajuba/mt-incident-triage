@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -15,6 +16,8 @@ from triage.logs.services import ServiceMap
 # Trace context is propagated through RabbitMQ (measured 2026-11-29): one trace_id
 # spans mtconnect-api, resolver, notification and emailer.
 _TRACE_ID = re.compile(r"trace_id[\"']?\s*[:=]\s*[\"']?([0-9a-f]{32})")
+# The resolver names the Operation of the event it received.
+_OPERATION = re.compile(r"sourceOperation[\"']?\s*:\s*[\"'](\w+)[\"']")
 MAX_TRACES = 3
 ANCHOR_LIMIT = 200
 TRACE_LIMIT = 500
@@ -43,6 +46,7 @@ class Timeline:
     trace_id: str
     correlation_id: str
     entries: list[Entry] = field(default_factory=list)
+    operation: str = ""
 
     @property
     def hops(self) -> list[str]:
@@ -98,6 +102,8 @@ def build_timelines(
             correlation_id,
             Timeline(trace_id=trace_id, correlation_id=correlation_id),
         )
+        if not timeline.operation and (m := _OPERATION.search(line.message)):
+            timeline.operation = m.group(1)
         timeline.entries.append(
             Entry(
                 timestamp=line.timestamp,
@@ -189,12 +195,14 @@ def format_timelines(
     *,
     asked: str = "",
     window: tuple[str, str] = ("", ""),
+    diagnose: Callable[[Timeline], str] | None = None,
 ) -> str:
     """Plain text for the terminal and MCP replies: one block per Timeline.
 
     @param timelines - From find_timelines
     @param asked - The correlation id the user asked about, marked in the output
     @param window - The searched window (start, end), for the "nothing found" answer
+    @param diagnose - Lines to add under each header (Expected chain and Gap)
     @returns The text
     """
     if not timelines:
@@ -218,6 +226,8 @@ def format_timelines(
             f"{first[:10]} {first[11:23]} → {last[11:23]} UTC · {' → '.join(services)}\n"
             f"  Hops: {' → '.join(t.hops) or 'none recognised'}"
         )
+        if diagnose is not None:
+            head += "\n" + diagnose(t)
         rows = [
             f"  {e.timestamp[11:23]}  {e.service:<13} {e.level:<5} {e.hop:<20} "
             f"{e.headline[:100]}  [{e.ref}]"

@@ -12,6 +12,7 @@ import typer
 from pydantic import ValidationError
 from rich.console import Console
 
+from triage.diagnosis.gap import describe, load_catalog
 from triage.logs import LogQuery, UnknownServiceError, compile_query
 from triage.logs.client import LogSourceError, SessionExpiredError
 from triage.logs.compile import iso
@@ -159,8 +160,14 @@ def timeline_cmd(
         console.print(f"[red]log cluster:[/] {exc}", highlight=False)
         raise typer.Exit(1) from None
     since, until = window.window(datetime.now(UTC))
+    catalog = load_catalog()
     _print(
-        format_timelines(timelines, asked=correlation_id or "", window=(iso(since), iso(until))),
+        format_timelines(
+            timelines,
+            asked=correlation_id or "",
+            window=(iso(since), iso(until)),
+            diagnose=lambda t: describe(t, catalog),
+        ),
     )
 
 

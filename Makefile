@@ -14,7 +14,7 @@ install: ## Create .venv and install with dev tools (uv)
 
 lint: ## Run ruff and mypy
 	$(PY) -m ruff check src/ tests/ evals/
-	$(PY) -m mypy src/triage/catalog src/triage/cli src/triage/evidence src/triage/logs src/triage/mcp/server.py evals/
+	$(PY) -m mypy src/triage/catalog src/triage/cli src/triage/diagnosis src/triage/evidence src/triage/logs src/triage/mcp/server.py evals/
 
 test: ## Run the test suite
 	$(PY) -m pytest tests/ -q

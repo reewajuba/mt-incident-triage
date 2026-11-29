@@ -15,6 +15,7 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import ValidationError
 
 from triage.core.logging import setup_logging
+from triage.diagnosis.gap import describe, load_catalog
 from triage.evidence.redact import redact
 from triage.logs import LogQuery, UnknownServiceError
 from triage.logs.client import LogSourceError, NotAllowedError, SessionExpiredError
@@ -158,7 +159,13 @@ async def timeline(
     except (NotAllowedError, LogSourceError) as exc:
         return _failure("log_source_failed", str(exc), "Retry later or narrow the window.")
     since, until = window.window(datetime.now(UTC))
-    text = format_timelines(found, asked=correlation_id or "", window=(iso(since), iso(until)))
+    catalog = load_catalog()
+    text = format_timelines(
+        found,
+        asked=correlation_id or "",
+        window=(iso(since), iso(until)),
+        diagnose=lambda t: describe(t, catalog),
+    )
     return ok(
         redact(text),
         timelines=len(found),

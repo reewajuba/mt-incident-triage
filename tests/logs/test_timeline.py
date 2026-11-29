@@ -150,6 +150,24 @@ def test_each_line_that_proves_a_hop_is_labelled_with_it() -> None:
     ]
 
 
+def test_a_timeline_knows_its_operation_from_the_resolver_lines() -> None:
+    received = (
+        f'{{"level":20,"serviceName":"mt-events-resolver-service","trace_id":"{TRACE}",'
+        f'"eventId":"01M8KZ37YZ0V8DYCXG0QAZR5D4","xCorrelationId":"{REQUEST}",'
+        '"sourceService":"mtconnect-api","sourceOperation":"exportReportingFonts",'
+        '"operationState":"success","msg":"Audit resolver event received"}'
+    )
+    lines = [
+        _line("15:34:36.185", "mtconnect-api", _mtconnect("GQL request received")),
+        _line("15:34:36.254", "mtconnect-api", _mtconnect(f"Correlation id: {REQUEST} POST")),
+        _line("15:34:36.260", "resolver", received),
+    ]
+
+    (timeline,) = build_timelines(lines, TRACE)
+
+    assert timeline.operation == "exportReportingFonts"
+
+
 def test_each_entry_points_at_its_document_in_the_log_store() -> None:
     ref = "telegraf-2026.11.29/kX3c-5MBb2bC9V1f0aQe"
     line = _line("15:35:04.973", "emailer", _emailer("Preparing email"), ref=ref)
