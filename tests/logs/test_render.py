@@ -31,6 +31,14 @@ def _response(hits: list[dict[str, Any]], total: int) -> dict[str, Any]:
     return {"hits": {"total": {"value": total, "relation": "eq"}, "hits": hits}}
 
 
+def test_each_line_keeps_the_index_and_id_of_its_document() -> None:
+    response = _response([_hit("2026-11-25T09:59:00Z", "cc-121-emailer", "sent")], total=1)
+
+    view = render(LogQuery(services=["emailer"]), response, ServiceMap.load(), now=NOW)
+
+    assert view.by_service["emailer"][0].ref == "telegraf-2026.11.25/2026-11-25T09:59:00Z"
+
+
 def test_lines_are_grouped_per_service_in_time_order() -> None:
     # Newest-first, as the cluster returns them for newest_first=True.
     response = _response(

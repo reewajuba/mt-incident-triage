@@ -1,0 +1,203 @@
+"""Timelines: the log lines of one trace, one Timeline per correlation id, oldest first."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from triage.logs.digest import read_line
+from triage.logs.query import LogQuery
+from triage.logs.render import LogLine, LogView
+from triage.logs.runner import LogSearch
+
+# Trace context is propagated through RabbitMQ (measured 2026-11-29): one trace_id
+# spans mtconnect-api, resolver, notification and emailer.
+_TRACE_ID = re.compile(r"trace_id[\"']?\s*[:=]\s*[\"']?([0-9a-f]{32})")
+MAX_TRACES = 3
+ANCHOR_LIMIT = 200
+TRACE_LIMIT = 500
+
+# Upstream first. Lines in the same millisecond are ordered by where their service
+# sits in the notification pipeline, not by the order a search returned them.
+PIPELINE = ["mtconnect-api", "resolver", "notification", "emailer"]
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One log line on a Timeline."""
+
+    timestamp: str
+    service: str
+    headline: str
+    level: str
+    ref: str
+
+
+@dataclass
+class Timeline:
+    """The observed lines for one correlation id within one trace, oldest first."""
+
+    trace_id: str
+    correlation_id: str
+    entries: list[Entry] = field(default_factory=list)
+
+
+def _order(line: LogLine) -> tuple[str, int]:
+    rank = PIPELINE.index(line.service) if line.service in PIPELINE else len(PIPELINE)
+    return line.timestamp, rank
+
+
+def _fill_from_neighbours(services: list[str], ids: list[str]) -> list[str]:
+    """A line without a correlation id takes the one of the line before it from the same
+    service, else of the line after it. Services log many lines per event; only some name it.
+    """
+    filled = list(ids)
+    for order in (range(len(ids)), reversed(range(len(ids)))):
+        last: dict[str, str] = {}
+        for i in order:
+            if filled[i]:
+                last[services[i]] = filled[i]
+            elif services[i] in last:
+                filled[i] = last[services[i]]
+    return filled
+
+
+def build_timelines(lines: list[LogLine], trace_id: str) -> list[Timeline]:
+    """Split the lines of one trace into Timelines, one per correlation id.
+
+    @param lines - The trace's log lines, in any order (rebuilt events count as one line)
+    @param trace_id - The trace they belong to
+    @returns Timelines ordered by their first line, each oldest first
+    """
+    ordered = sorted(lines, key=_order)
+    fields = [read_line(line.message) for line in ordered]
+    ids = _fill_from_neighbours(
+        [line.service for line in ordered],
+        [f.correlation_id for f in fields],
+    )
+    timelines: dict[str, Timeline] = {}
+    for line, f, correlation_id in zip(ordered, fields, ids, strict=True):
+        timeline = timelines.setdefault(
+            correlation_id,
+            Timeline(trace_id=trace_id, correlation_id=correlation_id),
+        )
+        timeline.entries.append(
+            Entry(
+                timestamp=line.timestamp,
+                service=line.service,
+                headline=f.headline,
+                level=f.level,
+                ref=line.ref,
+            ),
+        )
+    return list(timelines.values())
+
+
+def _lines(view: LogView) -> list[LogLine]:
+    return [line for group in view.by_service.values() for line in group]
+
+
+def _trace_ids(lines: list[LogLine]) -> list[str]:
+    found: list[str] = []
+    for line in sorted(lines, key=_order):
+        m = _TRACE_ID.search(line.message)
+        if m and m.group(1) not in found:
+            found.append(m.group(1))
+    return found
+
+
+def find_timelines(
+    search: LogSearch,
+    *,
+    correlation_id: str | None = None,
+    trace_id: str | None = None,
+    env: str = "preprod",
+    last_minutes: int | None = 1440,
+    start: datetime | None = None,
+    end: datetime | None = None,
+) -> list[Timeline]:
+    """Find the Timelines of a correlation id or a trace, across every service.
+
+    From a correlation id: its lines name the trace(s) it ran in; every line of those
+    traces is fetched, so the answer also shows the other events of the same trace (a
+    request and its later completion). With no trace_id on its lines, the correlation
+    id's own lines are the Timeline.
+
+    @param search - The read-only log search
+    @param correlation_id - Correlation id to start from
+    @param trace_id - Or a trace to show directly
+    @param env - Environment
+    @param last_minutes - Relative window ending now (ignored when start is set)
+    @param start - Absolute window start, UTC
+    @param end - Absolute window end, UTC
+    @returns Timelines ordered by their first line; empty when nothing matched
+    @raises ValueError - Neither a correlation id nor a trace_id was given
+    """
+    if not (correlation_id or trace_id):
+        raise ValueError("give a correlation id or a trace_id")
+
+    def oldest_first(**filters: str | int) -> list[LogLine]:
+        q = LogQuery.model_validate(
+            {
+                "env": env,
+                "last_minutes": last_minutes,
+                "start": start,
+                "end": end,
+                "newest_first": False,
+                **filters,
+            },
+        )
+        return _lines(search.run(q))
+
+    traces = [trace_id] if trace_id else []
+    if correlation_id and not trace_id:
+        anchor = oldest_first(correlation_id=correlation_id, limit=ANCHOR_LIMIT)
+        traces = _trace_ids(anchor)[:MAX_TRACES]
+        if not traces:
+            return build_timelines(anchor, "") if anchor else []
+    timelines: list[Timeline] = []
+    for tid in traces:
+        timelines += build_timelines(oldest_first(text=tid, limit=TRACE_LIMIT), tid)
+    return sorted(timelines, key=lambda t: t.entries[0].timestamp)
+
+
+def format_timelines(
+    timelines: list[Timeline],
+    *,
+    asked: str = "",
+    window: tuple[str, str] = ("", ""),
+) -> str:
+    """Plain text for the terminal and MCP replies: one block per Timeline.
+
+    @param timelines - From find_timelines
+    @param asked - The correlation id the user asked about, marked in the output
+    @param window - The searched window (start, end), for the "nothing found" answer
+    @returns The text
+    """
+    if not timelines:
+        span = f" between {window[0]} and {window[1]}" if window[0] else ""
+        return (
+            f"No lines name {asked or 'this trace'}{span}. Some services log a correlation "
+            "id on few lines, so this can mean the id was not logged, not that nothing ran. "
+            "Try a wider window or search by user or org id."
+        )
+    blocks = []
+    for t in timelines:
+        services: list[str] = []
+        for e in t.entries:
+            if e.service not in services:
+                services.append(e.service)
+        first, last = t.entries[0].timestamp, t.entries[-1].timestamp
+        mark = "  ← asked" if asked and t.correlation_id == asked else ""
+        head = (
+            f"Timeline {t.correlation_id or '(no correlation id)'}{mark}\n"
+            f"  trace {t.trace_id or '(none found)'} · {len(t.entries)} lines · "
+            f"{first[:10]} {first[11:23]} → {last[11:23]} UTC · {' → '.join(services)}"
+        )
+        rows = [
+            f"  {e.timestamp[11:23]}  {e.service:<13} {e.level:<5} {e.headline[:110]}  [{e.ref}]"
+            for e in t.entries
+        ]
+        blocks.append("\n".join([head, *rows]))
+    return "\n\n".join(blocks)

@@ -65,7 +65,15 @@ Pre-prod OpenSearch, through the Dashboards console proxy. Only `_search`, `_cou
    you> only the ones mentioning csv
    you> explain
    ```
-4. From Claude Code or Cursor: the MCP server `triage-mcp` (stdio) exposes `search_logs`.
+4. One event across all services (phase 2): from a correlation id, the tool finds the
+   OpenTelemetry trace it ran in and shows every line of that trace, one Timeline per
+   correlation id, each line with its `[index/document id]`:
+   ```bash
+   .venv/bin/triage timeline -c <correlation-id>          # last 24 h
+   .venv/bin/triage timeline --trace <trace_id> --last 7d
+   ```
+5. From Claude Code or Cursor: the MCP server `triage-mcp` (stdio) exposes `search_logs`
+   and `timeline`.
 
 Services, deployments and indices are in `src/triage/logs/logs.yaml`. Index names do
 not match services, so the tool filters by Kubernetes deployment name. The app JSON is

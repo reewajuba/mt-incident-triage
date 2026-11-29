@@ -199,7 +199,9 @@ measurable. Order is fixed; duration is not.
 - **Before building (done 29 Nov, §9 item 2):** `trace_id` spans all four
   services, so `timeline` starts from the ticket's id (correlation, user or org),
   finds a line that also holds a `trace_id`, then fetches every line with that
-  `trace_id`. One trace can hold several events; they are told apart by `eventId`.
+  `trace_id`. One trace can hold several events (a request and, later, its
+  completion); they are told apart by correlation id, one Timeline each.
+  `eventId` cannot: notification and emailer lines do not log it.
 - **Build:** `Evidence` model (ordered Timeline, one entry per Hop, each with
   index, doc id, timestamp, fields kept), built from live searches and their
   snapshots. `timeline(correlation_id)` (or `trace_id`) returns the Timeline across

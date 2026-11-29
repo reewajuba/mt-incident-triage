@@ -23,6 +23,7 @@ class LogLine:
     deployment: str
     pod: str
     message: str
+    ref: str = ""  # "<index>/<document id>" of the hit, to point at the exact line
 
 
 @dataclass
@@ -143,6 +144,7 @@ def render(
                 deployment=deployment,
                 pod=_get(src, "kubernetes.pod.name"),
                 message=message,
+                ref=f"{hit.get('_index', '')}/{hit.get('_id', '')}",
             ),
         )
     lines.sort(key=lambda ln: ln.timestamp)

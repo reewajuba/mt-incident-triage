@@ -14,9 +14,11 @@ from rich.console import Console
 
 from triage.logs import LogQuery, UnknownServiceError, compile_query
 from triage.logs.client import LogSourceError, SessionExpiredError
+from triage.logs.compile import iso
 from triage.logs.digest import format_digest, format_problem, problems
 from triage.logs.render import LogView, format_text
 from triage.logs.runner import LogSearch
+from triage.logs.timeline import find_timelines, format_timelines
 
 console = Console()
 
@@ -117,6 +119,49 @@ def logs_cmd(
     if view is None:
         raise typer.Exit(1)
     _print(format_text(view) if raw else format_digest(view, hint="--raw shows every line."))
+
+
+def timeline_cmd(
+    correlation_id: Annotated[str | None, typer.Option("--corr", "-c")] = None,
+    trace_id: Annotated[str | None, typer.Option("--trace")] = None,
+    env: Annotated[str, typer.Option("--env", "-e")] = "preprod",
+    last: Annotated[str, typer.Option("--last", help="Window ending now: 2h, 1d, 7d")] = "1d",
+    start: Annotated[datetime | None, typer.Option(help="Absolute start, UTC")] = None,
+    end: Annotated[datetime | None, typer.Option(help="Absolute end, UTC")] = None,
+) -> None:
+    """One event's Timeline across services, from a correlation id or a trace_id (read-only)."""
+    if not (correlation_id or trace_id):
+        console.print("[red]give --corr or --trace[/]", highlight=False)
+        raise typer.Exit(2)
+    try:
+        window = LogQuery.model_validate(
+            {"env": env, "last_minutes": parse_last(last), "start": start, "end": end},
+        )
+        timelines = find_timelines(
+            LogSearch(),
+            correlation_id=correlation_id,
+            trace_id=trace_id,
+            env=env,
+            last_minutes=window.last_minutes,
+            start=start,
+            end=end,
+        )
+    except ValidationError as exc:
+        console.print(f"[red]invalid window:[/] {exc}", highlight=False)
+        raise typer.Exit(2) from None
+    except SessionExpiredError as exc:
+        console.print(f"[red]session:[/] {exc}", highlight=False)
+        raise typer.Exit(1) from None
+    except UnknownServiceError as exc:
+        console.print(f"[yellow]{exc}[/]", highlight=False)
+        raise typer.Exit(1) from None
+    except LogSourceError as exc:
+        console.print(f"[red]log cluster:[/] {exc}", highlight=False)
+        raise typer.Exit(1) from None
+    since, until = window.window(datetime.now(UTC))
+    _print(
+        format_timelines(timelines, asked=correlation_id or "", window=(iso(since), iso(until))),
+    )
 
 
 _HELP = """Ask for logs in plain words, e.g.
