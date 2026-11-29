@@ -72,6 +72,9 @@ Pre-prod OpenSearch, through the Dashboards console proxy. Only `_search`, `_cou
    .venv/bin/triage timeline -c <correlation-id>          # last 24 h
    .venv/bin/triage timeline --trace <trace_id> --last 7d
    ```
+   Each Timeline lists the Hops it reached (`logs.yaml` maps the log line that proves
+   each), its Operation's Expected chain from the catalog (`triage catalog build`), and
+   the Gap: the first expected Hop after the furthest one observed.
 5. From Claude Code or Cursor: the MCP server `triage-mcp` (stdio) exposes `search_logs`
    and `timeline`.
 

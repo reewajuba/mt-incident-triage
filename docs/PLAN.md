@@ -21,6 +21,14 @@ The conversation that produced this plan measured the real workspace at
 > are a digest of problems; `make eval` passes 12/12 question → `LogQuery` cases.
 > DECISION CHANGE to the §5 phase order (see §2): phase 2 is now the cross-service
 > tools (`timeline`, `expected_chain`, `find_gap`) over MCP.
+>
+> **Status, 29 Nov 2026:** phase 2 built on branch `phase-2-timeline-tools`
+> (not merged): `trace_id` measured across services; `timeline` (one Timeline per
+> correlation id, Hop labels, document refs); redaction of secrets in MCP replies
+> and `explain` (emails kept, DECISION CHANGE §2); `expected_chain` and `find_gap`
+> (Gap after the furthest Hop; template-based chain when no Operation is named).
+> `triage-mcp` is registered locally (`.cursor/mcp.json`, uncommitted). Left: the
+> done-criterion eval (10 hand-checked correlation ids).
 
 ## 1. The problem
 
