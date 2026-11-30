@@ -29,6 +29,14 @@ The conversation that produced this plan measured the real workspace at
 > (Gap after the furthest Hop; template-based chain when no Operation is named).
 > `triage-mcp` is registered locally (`.cursor/mcp.json`, uncommitted). Left: the
 > done-criterion eval (10 hand-checked correlation ids).
+>
+> **Status, 30 Nov 2026:** phase 2 done-criterion met: `make eval-gaps` 9/10. The
+> Expected chain is a trunk plus one branch per enabled channel (catalog reads the
+> trigger seed's channel flags); trigger codes give the chain for scheduled events.
+> Known limit (the one miss): a scheduled run is one trace with thousands of lines
+> (06:00 run, 29 Nov: 101 B-2 events, one trace_id); `timeline` fetches a trace's
+> first 500 lines, so a late event in it is not reached. Fix later: build the
+> Timeline from the events holding the narrowing phrase.
 
 ## 1. The problem
 
