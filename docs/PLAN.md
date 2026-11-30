@@ -255,7 +255,9 @@ measurable. Order is fixed; duration is not.
   a read-only MCP tool beside `search_logs`; the Expected chain and Gaps come in
   its reply, not as separate MCP tools (owner, 30 Nov). `triage-mcp` is registered
   in Cursor. A redaction step masks secrets in tool output (not emails: DECISION
-  CHANGE 29 Nov), with a test corpus.
+  CHANGE 29 Nov), with a test corpus. Added 30 Nov (DECISION CHANGE §8): the
+  Timeline page, `triage timeline --html`, drawn from the same Timeline, Expected
+  chain and Gaps.
 - **Learn:** tool design for an agent (what one call returns, how it fails),
   the Evidence model, how to evaluate a tool rather than a model.
 - **Done when:** 10 real correlation ids with a hand-checked outcome
@@ -351,16 +353,18 @@ mtf-nextgen/mt-incident-triage/
   src/triage/
     core/                   copied from devbrain: llm, embeddings, vectordb, retry, preconditions
     catalog/                build + lookup (tier 2)
-    logs/                   LogQuery, compiler, read-only client, renderer (tier 1, phase 1)
-    evidence/               models, snapshot loader, redaction
+    logs/                   LogQuery, compiler, read-only client, renderer, digest, timeline, chat (tier 1, phases 1–2)
+    diagnosis/              Expected chain, find_gap, Timeline page (phase 2)
+    evidence/               redaction (phase 2); snapshot loader later
     tools/                  es, catalog, reports, git, jira — all read-only
     graph/                  nodes, state, edges, checkpointer, interrupt
     policy/                 allowlist, cost ceiling, output guard
     reports/                SQLite + FTS5 store (tier 3)
-    cli/                    triage, catalog, logs, chat, evals
-    mcp/                    server: search_logs (phase 1), timeline + expected_chain + find_gap (phase 2), triage + get_report (phase 6)
+    cli/                    triage: catalog, logs, timeline (--html), chat
+    mcp/                    server: search_logs (phase 1), timeline with its Expected chain and Gaps (phase 2), triage + get_report (phase 6)
   evals/
     logquery.jsonl          phase 1 question → LogQuery cases (`make eval`)
+    gaps.jsonl              phase 2 correlation ids with hand-checked Gaps (`make eval-gaps`)
     retrieval.jsonl         phase 4 golden questions over stored reports
     cases/<ticket>/         snapshot.json + truth.yaml (phase 4)
     injection/              phase 5
