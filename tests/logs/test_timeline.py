@@ -188,6 +188,27 @@ def test_a_timeline_knows_the_email_template_the_emailer_names() -> None:
     assert delivered.template == "notifExportReady"
 
 
+def test_a_timeline_knows_the_triggers_the_notification_service_names() -> None:
+    # Shape of 84a83a94…, 29 Nov: trigger B-2 in a util.inspect event.
+    failed = _inspect("Beacon signal request failed").replace(
+        "    serviceName: 'mt-notification-service',",
+        "    serviceName: 'mt-notification-service',\n    triggerCode: 'B-2',",
+    )
+
+    (timeline,) = build_timelines([_line("06:00:02.101", "notification", failed)], TRACE)
+
+    assert timeline.triggers == ["B-2"]
+
+
+def test_the_resolver_publishing_a_scheduled_event_proves_it_was_enriched() -> None:
+    published = _pino("Published schedular operation notification event", COMPLETED)  # as logged
+
+    (timeline,) = build_timelines([_line("06:00:01.900", "resolver", published)], TRACE,
+                                  ServiceMap.load())
+
+    assert timeline.hops == ["ENRICHED"]
+
+
 def test_each_entry_points_at_its_document_in_the_log_store() -> None:
     ref = "telegraf-2026.11.29/kX3c-5MBb2bC9V1f0aQe"
     line = _line("15:35:04.973", "emailer", _emailer("Preparing email"), ref=ref)

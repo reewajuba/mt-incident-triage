@@ -12,7 +12,7 @@ The user action that starts a notification, named by its GraphQL mutation (`sour
 _Avoid_: event type, action
 
 **Expected chain**:
-The ordered hops an Operation's notification should pass through, derived from the contracts: enricher, trigger row, template.
+The Hops an Operation's notification should pass through, derived from the contracts: a trunk (raw event, enricher, trigger row) that splits, after the trigger, into one branch per channel the trigger row enables (email, in-app).
 _Avoid_: flow definition, contract path
 
 **Hop**:
@@ -44,7 +44,7 @@ _Avoid_: capture, dump, evidence file
 ### The diagnosis
 
 **Gap**:
-The first Hop in the Expected chain after the furthest one the Timeline shows, or a shown Hop that contradicts its contract. A later Hop proves the earlier ones happened, even when a trace starts mid-chain.
+The first Hop in the Expected chain after the furthest one the Timeline shows, or a shown Hop that contradicts its contract. A later Hop proves the earlier ones happened, even when a trace starts mid-chain. Each channel branch that did not finish has its own Gap.
 _Avoid_: failure point, break, missing hop
 
 **Gap kind**:

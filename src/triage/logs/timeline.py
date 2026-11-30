@@ -20,6 +20,8 @@ _TRACE_ID = re.compile(r"trace_id[\"']?\s*[:=]\s*[\"']?([0-9a-f]{32})")
 _OPERATION = re.compile(r"sourceOperation[\"']?\s*:\s*[\"'](\w+)[\"']")
 # The emailer names the template: "templateKey: en_notifX" or "template: enNotifX".
 _TEMPLATE = re.compile(r"\btemplate(?:Key)?:\s*([A-Za-z_]+)")
+# The notification service names the trigger row it runs: triggerCode: 'B-2'.
+_TRIGGER = re.compile(r"triggerCode[\"']?\s*:\s*[\"']([A-Z]+-\d+\w*)[\"']")
 # The locale prefix the emailer adds to the catalog's template key.
 _LOCALE = re.compile(r"^[a-z]{2}(?:_(?=[a-z])|(?=[A-Z]))")
 MAX_TRACES = 3
@@ -52,6 +54,7 @@ class Timeline:
     entries: list[Entry] = field(default_factory=list)
     operation: str = ""
     template: str = ""  # the catalog's template key, locale prefix removed
+    triggers: list[str] = field(default_factory=list)  # trigger codes, e.g. "B-2"
 
     @property
     def hops(self) -> list[str]:
@@ -111,6 +114,9 @@ def build_timelines(
             timeline.operation = m.group(1)
         if not timeline.template and line.service == "emailer":
             timeline.template = _template(f.headline)
+        for code in _TRIGGER.findall(line.message):
+            if code not in timeline.triggers:
+                timeline.triggers.append(code)
         timeline.entries.append(
             Entry(
                 timestamp=line.timestamp,

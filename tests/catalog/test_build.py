@@ -24,6 +24,16 @@ def test_full_chain_single_template(fixture_catalog: Catalog) -> None:
     assert e.chain_complete
 
 
+def test_trigger_rows_carry_the_channels_their_seed_enables(fixture_catalog: Catalog) -> None:
+    # Flags as in mt-notification-service's trigger-registry.seed.data.ts.
+    rows = {r.trigger_code: r for e in fixture_catalog.operations.values() for r in e.triggers}
+    rows |= {r.trigger_code: r for r in fixture_catalog.unrouted_triggers}
+
+    assert (rows["U-1"].email, rows["U-1"].in_app, rows["U-1"].push) == (True, False, False)
+    assert (rows["P-1"].email, rows["P-1"].in_app) == (True, True)
+    assert (rows["Z-1"].email, rows["Z-1"].in_app, rows["Z-1"].template_keys) == (False, True, [])
+
+
 def test_full_chain_multiple_templates_and_states(fixture_catalog: Catalog) -> None:
     e = fixture_catalog.lookup("publishProject")
     assert e is not None

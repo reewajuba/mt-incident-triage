@@ -40,6 +40,7 @@ _RAW_PREFIX = re.compile(r"""rawRoutingPrefix[^\n]*?["']([a-z0-9_.]+)["']""")
 _SEED_FIELD = re.compile(r"""^\s*(triggerCode|eventCode|routingKey|templateKey):\s*$""")
 _SEED_KV = re.compile(r"""^\s*(triggerCode|eventCode|routingKey|templateKey):\s*["']([^"']*)["']""")
 _SEED_VALUE_ONLY = re.compile(r"""^\s*["']([^"']*)["'],?\s*$""")
+_SEED_CHANNEL = re.compile(r"""^\s*(inAppEnabled|emailEnabled|pushEnabled):\s*(true|false)""")
 _TEMPLATE_KEY = re.compile(r"""^\s{4}([A-Za-z0-9_]+):\s*\{""")
 
 
@@ -121,6 +122,9 @@ def parse_trigger_seed(ws: Workspace) -> list[TriggerRow]:
                     current[pending] = v.group(1)
                 pending = None
                 continue
+            channel = _SEED_CHANNEL.match(line)
+            if channel:
+                current[channel.group(1)] = channel.group(2)
             kv = _SEED_KV.match(line)
             if kv:
                 if kv.group(1) == "triggerCode":
@@ -143,6 +147,9 @@ def parse_trigger_seed(ws: Workspace) -> list[TriggerRow]:
                         ],
                         file=ws.relative(file),
                         line=start_line,
+                        in_app=current.get("inAppEnabled") == "true",
+                        email=current.get("emailEnabled") == "true",
+                        push=current.get("pushEnabled") == "true",
                     )
                 )
                 current = {}

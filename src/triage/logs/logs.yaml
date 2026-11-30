@@ -41,6 +41,8 @@ services:
     hops:
       - {hop: RAW_PUBLISHED, starts_with: "Audit resolver event received"}
       - {hop: ENRICHED, starts_with: "Published enriched audit event"}
+      # Scheduled operations ("schedular" is how the resolver spells it), 2026-11-30.
+      - {hop: ENRICHED, starts_with: "Published schedular operation notification event"}
     deployments:
       preprod: cc-031-mt-audit-log-resolver-service-preprod
       qa: cc-031-mt-audit-log-resolver-service-qa

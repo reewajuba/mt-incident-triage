@@ -72,6 +72,10 @@ class TriggerRow(BaseModel):
     template_keys: list[str] = Field(default_factory=list)
     file: str
     line: int
+    # Channels the trigger notifies on by default (the seed's *Enabled flags).
+    in_app: bool = False
+    email: bool = False
+    push: bool = False
 
 
 class TemplateMapping(BaseModel):

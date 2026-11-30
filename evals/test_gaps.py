@@ -40,15 +40,20 @@ def _diagnose(case: dict[str, Any], search: LogSearch) -> dict[str, Any]:
         end=datetime.fromisoformat(case["end"]),
     )
     asked = [t for t in timelines if t.correlation_id == case["correlation_id"]] or timelines
+    # A scheduled run shares one correlation id across many events: the case names
+    # the trigger of the event it means.
+    if case.get("trigger"):
+        asked = [t for t in asked if case["trigger"] in t.triggers]
     if not asked:
         return {"got": "no Timeline", "hops": [], "source": "", "pass": False}
     timeline = asked[0]
     chain, source = chain_for(timeline, load_catalog())
     if chain is None:
         return {"got": "no Expected chain", "hops": timeline.hops, "source": source, "pass": False}
-    gap = find_gap(timeline, chain)
-    got = gap.hop if gap else None
-    return {"got": got, "hops": timeline.hops, "source": source, "pass": got == case["expect"]}
+    gaps = sorted(g.hop for g in find_gap(timeline, chain))
+    want = [case["expect"]] if case["expect"] else []
+    got = ", ".join(gaps) or None
+    return {"got": got, "hops": timeline.hops, "source": source, "pass": gaps == want}
 
 
 def test_find_gap_names_the_right_hop_for_at_least_nine_of_ten() -> None:
