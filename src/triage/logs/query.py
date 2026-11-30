@@ -35,6 +35,7 @@ class LogQuery(BaseModel):
     end: datetime | None = Field(None, description="Absolute window end, UTC ISO 8601; default now")
     level: Level | None = Field(None, description="Minimum severity: error, warn, info, debug")
     correlation_id: str | None = Field(None, description="Correlation id, matched in the message")
+    trace_id: str | None = Field(None, description="OpenTelemetry trace_id, matched in the message")
     user_id: str | None = Field(None, description="User id, matched in the message")
     org_id: str | None = Field(None, description="Org/customer id, matched in the message")
     operation: str | None = Field(None, description="GraphQL Operation, e.g. createPrivateTags")
@@ -66,5 +67,5 @@ class LogQuery(BaseModel):
 
     def phrases(self) -> list[str]:
         """Return the ids that must appear as exact phrases in `message` (not `text`)."""
-        values = [self.correlation_id, self.user_id, self.org_id, self.operation]
+        values = [self.correlation_id, self.trace_id, self.user_id, self.org_id, self.operation]
         return [v for v in values if v]

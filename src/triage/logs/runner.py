@@ -11,7 +11,7 @@ from typing import Any
 
 import structlog
 
-from triage.logs.client import DEFAULT_COOKIE_FILE, LogClient
+from triage.logs.client import DEFAULT_COOKIE_FILE, LogClient, SearchClient
 from triage.logs.compile import CompiledQuery, compile_neighbours, compile_query
 from triage.logs.query import LogQuery
 from triage.logs.render import LogView, render
@@ -27,14 +27,15 @@ class LogSearch:
     def __init__(
         self,
         smap: ServiceMap | None = None,
-        client: LogClient | None = None,
+        client: SearchClient | None = None,
         snapshot_dir: Path | None = SNAPSHOT_DIR,
     ) -> None:
         """Create a search.
 
         @param smap - Service map; defaults to the packaged logs.yaml (or $TRIAGE_LOGS_MAP)
         @param client - Read-only client; defaults to the Dashboards proxy with the
-            cookie file at $TRIAGE_COOKIE_FILE or ~/.triage/opensearch-session.header
+            cookie file at $TRIAGE_COOKIE_FILE or ~/.triage/opensearch-session.header.
+            A Case bundle's recorder or replayer also fits
         @param snapshot_dir - Where each run is saved; None disables snapshots
         """
         map_path = os.environ.get("TRIAGE_LOGS_MAP")

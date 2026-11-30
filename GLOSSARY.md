@@ -47,5 +47,21 @@ _Avoid_: capture, dump, evidence file
 The first Hop in the Expected chain after the furthest one the Timeline shows, or a shown Hop that contradicts its contract. A later Hop proves the earlier ones happened, even when a trace starts mid-chain. Each channel branch that did not finish has its own Gap.
 _Avoid_: failure point, break, missing hop
 
+**Case**:
+One complaint to triage, in plain words ("org 123 did not get the export-ready email yesterday"), with whatever ids and time window are known. One triage run works one Case.
+_Avoid_: ticket (a ticket is in Jira), incident, request
+
+**Case bundle**:
+Everything one triage run read from the logs, saved together so the run can be replayed when the logs have expired.
+_Avoid_: snapshot (a Snapshot is one search), recording, fixture
+
+**Hypothesis**:
+A proposed cause of a Case's Gap, with the evidence that would confirm it.
+_Avoid_: guess, theory, root cause (until verified)
+
+**Report**:
+The approved result of one triage run: the Case, its Timeline, Gap, Hypotheses and what checking them found, citing log documents and contract files. Only an approved Report is kept.
+_Avoid_: summary, write-up, ticket comment
+
 **Gap kind**:
 `missing` when the Hop never appears; `contradicts` when it appears with the wrong routing key, template, recipient or channel.

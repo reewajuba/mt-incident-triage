@@ -47,6 +47,16 @@ The conversation that produced this plan measured the real workspace at
 > the first notification line naming a trigger code proves DISPATCH_INBOUND (owner,
 > 30 Nov). The phrase-based Timeline was not needed. `make check`: 103 tests. Left in
 > phase 2: one question through `triage-mcp` from Cursor.
+>
+> **Status, 30 Nov 2026 (late):** phase 2 closed: `timeline` answered from Cursor
+> through `triage-mcp`. Phase 3's first graph is built (`triage case run|resume`,
+> `src/triage/cases/`): Case bundles record a live run's reads, filled Case and
+> Hypotheses; `--replay` reruns it with no cluster or model call. `make eval-cases`
+> 10/10: every case replays, pauses, resumes on approval and stores a Report naming
+> its Gap; replay costs 0 tokens, recording ~1.2k tokens per case with a Gap. Two
+> Reports have a confirmed root cause; the model mostly guesses log phrases the
+> services do not write, so checks rarely confirm (next: give it real phrases).
+> `make check`: 111 tests.
 
 ## 1. The problem
 
@@ -148,6 +158,25 @@ CHANGE" and the reason.
   and log text escaped; emails kept. Files go to `~/.triage/timelines/` (mode 600),
   outside the repo. A local `triage ui` (Timeline and report approval) is
   reconsidered after phase 3; LangGraph Studio covers graph debugging.
+- **DECISION CHANGE (30 Nov 2026) — phase 3: live by default, replayed from Case
+  bundles.** Reason: since 25 Nov live logs come first, and snapshots are one file
+  per search, not per run. Phase 3 shape, owner, 30 Nov (grilling round 1, rest on
+  the agent's recommendation): the graph is built (Cursor stays the interactive way
+  in; the graph is the repeatable, evaluated one). Step 0 removes the duplicated
+  window/Timeline/Gap code it would add to. A run starts from a Case (plain words
+  plus optional ids and window); `intake` asks the model only for what flags did not
+  give. Every live run records its log reads as a Case bundle in
+  `~/.triage/cases/<id>/`; `--replay` answers the same reads from it (a read it does
+  not hold fails as "not recorded", no cluster call). Windows are absolute so reads
+  replay. New dependencies: `langgraph`, `langgraph-checkpoint-sqlite`. `hypothesize`
+  uses the configured provider (OmniRoute); tokens per run are logged as cost. First
+  graph: intake → timeline (with Gap) → read_contract → similar → hypothesize →
+  verify → [interrupt] → report. Terminal approval only; `triage case resume`
+  continues a paused run. Only approved Reports are stored (SQLite FTS5,
+  `~/.triage/reports.db`). Done: the 10 cases of `evals/gaps.jsonl`, recorded once,
+  replay end to end, pause, resume and store a Report naming the eval's Gap. Test
+  seams: Case bundle record→replay; the graph with a fake model (pauses, approval
+  stores, rejection does not); Report store search.
 - **Facts the change rests on (live cluster, 24 Nov 2026).** The backend is
   OpenSearch (Dashboards 2.19.0), not Elasticsearch. Index names do not match
   services (`telegraf-*` holds the resolver and emailer; `mtf-authorizer-app-*`

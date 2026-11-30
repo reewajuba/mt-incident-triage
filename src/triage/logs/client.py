@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 import structlog
@@ -51,6 +51,18 @@ def check_path(path: str) -> None:
     """
     if not _ALLOWED.match(path) or "scroll" in path:
         raise NotAllowedError(f"{path!r} is not on the read-only allowlist")
+
+
+class SearchClient(Protocol):
+    """What a log search needs from the cluster: one `_search`."""
+
+    def search(self, compiled: CompiledQuery) -> dict[str, Any]:
+        """Run a compiled `_search`.
+
+        @param compiled - Index list and body from compile_query
+        @returns The raw OpenSearch response
+        """
+        ...
 
 
 class LogClient:

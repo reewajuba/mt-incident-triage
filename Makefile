@@ -1,4 +1,4 @@
-.PHONY: install lint test check eval eval-gaps catalog chat help
+.PHONY: install lint test check eval eval-gaps eval-cases catalog chat help
 
 -include .env
 export
@@ -14,7 +14,7 @@ install: ## Create .venv and install with dev tools (uv)
 
 lint: ## Run ruff and mypy
 	$(PY) -m ruff check src/ tests/ evals/
-	$(PY) -m mypy src/triage/catalog src/triage/cli src/triage/diagnosis src/triage/evidence src/triage/logs src/triage/mcp/server.py evals/
+	$(PY) -m mypy src/triage/catalog src/triage/cli src/triage/diagnosis src/triage/evidence src/triage/logs src/triage/mcp/server.py src/triage/cases evals/
 
 test: ## Run the test suite
 	$(PY) -m pytest tests/ -q
@@ -26,6 +26,9 @@ eval: ## Question -> LogQuery eval: real LLM calls (needs the LLM in .env)
 
 eval-gaps: ## Phase 2 Gap eval: live read-only searches (needs a fresh Dashboards cookie)
 	TRIAGE_EVAL_LIVE=1 $(PY) -m pytest evals/test_gaps.py -q -s
+
+eval-cases: ## Phase 3 eval: the 10 cases through the graph (records missing bundles live; needs the LLM)
+	TRIAGE_EVAL_CASES=1 $(PY) -m pytest evals/test_cases.py -q -s
 
 catalog: ## Rebuild the operation catalog from workspace.yaml
 	$(VENV)/triage catalog build

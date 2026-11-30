@@ -92,6 +92,7 @@ async def search_logs(
             start=start,
             end=end,
             correlation_id=correlation_id,
+            trace_id=None,
             user_id=user_id,
             org_id=org_id,
             operation=operation,
