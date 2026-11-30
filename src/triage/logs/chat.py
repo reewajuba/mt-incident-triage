@@ -165,7 +165,8 @@ async def plan_turn(
 
 
 def _line(ln: LogLine) -> str:
-    return f"{ln.timestamp} [{ln.service}] {ln.message[:LINE_CHARS]}"
+    # Masked before it is cut, so a cut cannot leave half a secret unmatched.
+    return f"{ln.timestamp} [{ln.service}] {redact(ln.message)[:LINE_CHARS]}"
 
 
 async def explain(

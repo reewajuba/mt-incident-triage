@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from triage.core.logging import setup_logging
 from triage.diagnosis.gap import describe, load_catalog
-from triage.evidence.redact import redact
+from triage.evidence.redact import redact, redact_timelines, redact_view
 from triage.logs import LogQuery, UnknownServiceError
 from triage.logs.client import LogSourceError, NotAllowedError, SessionExpiredError
 from triage.logs.compile import iso
@@ -42,7 +42,20 @@ _search: LogSearch | None = None
 
 
 def _failure(code: str, summary: str, remedy: str) -> dict[str, Any]:
-    return {"ok": False, "error": {"code": code, "precondition": summary, "remedy": remedy}}
+    error = {"code": code, "precondition": redact(summary), "remedy": remedy}
+    return {"ok": False, "error": error}
+
+
+def _source_failure(exc: LogSourceError) -> dict[str, Any]:
+    if isinstance(exc, SessionExpiredError):
+        return _failure(
+            "session_expired",
+            str(exc),
+            "Ask the user to refresh the Dashboards cookie file; do not ask them to paste it.",
+        )
+    if isinstance(exc, NotAllowedError):
+        return _failure("not_allowed", str(exc), "The read-only allowlist refuses it: no retry.")
+    return _failure("log_source_failed", str(exc), "Retry later or narrow the window.")
 
 
 @server.tool()
@@ -94,15 +107,10 @@ async def search_logs(
         return _failure("invalid_query", str(exc), "Fix the named fields and call again.")
     except UnknownServiceError as exc:
         return _failure("unknown_service", str(exc), "Use one of the named services or envs.")
-    except SessionExpiredError as exc:
-        return _failure(
-            "session_expired",
-            str(exc),
-            "Ask the user to refresh the Dashboards cookie file; do not ask them to paste it.",
-        )
-    except (NotAllowedError, LogSourceError) as exc:
-        return _failure("log_source_failed", str(exc), "Retry later or narrow the window.")
-    text = format_text(view) if raw else format_digest(view, hint=_HINT)
+    except LogSourceError as exc:
+        return _source_failure(exc)
+    clean = redact_view(view)
+    text = format_text(clean) if raw else format_digest(clean, hint=_HINT)
     return ok(
         redact(text),
         total=view.total,
@@ -151,22 +159,19 @@ async def timeline(
             start=start,
             end=end,
         )
+    except UnknownServiceError as exc:  # a ValueError: before the generic case below
+        return _failure("unknown_service", str(exc), "Use one of the named envs.")
     except (ValidationError, ValueError) as exc:
         return _failure("invalid_query", str(exc), "Give a correlation_id or a trace_id.")
-    except UnknownServiceError as exc:
-        return _failure("unknown_service", str(exc), "Use one of the named envs.")
-    except SessionExpiredError as exc:
-        return _failure(
-            "session_expired",
-            str(exc),
-            "Ask the user to refresh the Dashboards cookie file; do not ask them to paste it.",
-        )
-    except (NotAllowedError, LogSourceError) as exc:
-        return _failure("log_source_failed", str(exc), "Retry later or narrow the window.")
+    except LogSourceError as exc:
+        return _source_failure(exc)
+    try:
+        catalog = load_catalog()
+    except (OSError, ValidationError) as exc:
+        return _failure("catalog_unreadable", str(exc), "Rebuild it: triage catalog build.")
     since, until = window.window(datetime.now(UTC))
-    catalog = load_catalog()
     text = format_timelines(
-        found,
+        redact_timelines(found),
         asked=correlation_id or "",
         window=(iso(since), iso(until)),
         diagnose=lambda t: describe(t, catalog),

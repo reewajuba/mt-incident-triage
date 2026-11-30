@@ -7,6 +7,10 @@ not get an email (owner, 29 Nov 2026). Ids (correlation, trace, document) are ke
 from __future__ import annotations
 
 import re
+from dataclasses import replace
+
+from triage.logs.render import LogView
+from triage.logs.timeline import Timeline
 
 MASK = "<redacted>"
 
@@ -23,20 +27,24 @@ _KEYS = (
     r"authorization|cookie|set-cookie|password|passwd|secret|client[_-]?secret"
     r"|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token"
 )
-# "key":"value" (JSON) and key: 'value' (util.inspect).
-_QUOTED_FIELD = re.compile(
-    rf"(?<![\w-])([\"']?)(?:{_KEYS})\1(\s*[:=]\s*)([\"'])(?:\\.|(?!\3).)*\3",
-    re.IGNORECASE,
-)
-# Cookie: a=b; c=d (a header line: the value runs to the end of the line).
-_HEADER_LINE = re.compile(rf"(?im)^(\s*(?:{_KEYS})\s*:\s*)(?![\"']).+$")
+
+
+def _quoted_field(quote: str) -> re.Pattern[str]:
+    # "key":"value" (JSON) and key: 'value' (util.inspect). The value's two
+    # alternatives never match the same character, so matching stays linear; the
+    # closing quote is optional because output may be cut before it.
+    return re.compile(
+        rf"((?<![\w-])([\"']?)(?:{_KEYS})\2\s*[:=]\s*{quote})"
+        rf"(?:[^{quote}\\\n]|\\.)*({quote}?)",
+        re.IGNORECASE,
+    )
+
+
+_QUOTED_FIELDS = [_quoted_field('"'), _quoted_field("'")]
+# Cookie: a=b; c=d anywhere on a line: the value runs to the end of the line.
+_HEADER = re.compile(rf"((?<![\w-])(?:{_KEYS})\s*:\s*)(?![\"'\s])[^\n]+", re.IGNORECASE)
 # ?api_key=value&…
 _QUERY_PARAM = re.compile(rf"([?&](?:{_KEYS})=)[^&\s\"'<>]+", re.IGNORECASE)
-
-
-def _mask_quoted(m: re.Match[str]) -> str:
-    quote = m.group(3)
-    return m.group(0)[: m.start(3) - m.start(0)] + f"{quote}{MASK}{quote}"
 
 
 def redact(text: str) -> str:
@@ -49,6 +57,32 @@ def redact(text: str) -> str:
     text = _ACCESS_KEY_ID.sub(MASK, text)
     text = _JWT.sub(MASK, text)
     text = _BEARER.sub(rf"\g<1>{MASK}", text)
-    text = _QUOTED_FIELD.sub(_mask_quoted, text)
-    text = _HEADER_LINE.sub(rf"\g<1>{MASK}", text)
+    for field in _QUOTED_FIELDS:
+        text = field.sub(rf"\g<1>{MASK}\g<3>", text)
+    text = _HEADER.sub(rf"\g<1>{MASK}", text)
     return _QUERY_PARAM.sub(rf"\g<1>{MASK}", text)
+
+
+def redact_view(view: LogView) -> LogView:
+    """The view with every line masked whole, before any formatter cuts it to a width.
+
+    @param view - Rendered search results
+    @returns A copy whose messages are redacted
+    """
+    by_service = {
+        service: [replace(line, message=redact(line.message)) for line in lines]
+        for service, lines in view.by_service.items()
+    }
+    return replace(view, by_service=by_service)
+
+
+def redact_timelines(timelines: list[Timeline]) -> list[Timeline]:
+    """The Timelines with every headline masked whole, before the formatter cuts it.
+
+    @param timelines - From find_timelines
+    @returns Copies whose entry headlines are redacted
+    """
+    return [
+        replace(t, entries=[replace(e, headline=redact(e.headline)) for e in t.entries])
+        for t in timelines
+    ]

@@ -7,6 +7,8 @@ for "customer X did not get email Y" (owner, 29 Nov).
 
 from __future__ import annotations
 
+import time
+
 from triage.evidence.redact import redact
 
 PRESIGNED = (
@@ -85,6 +87,30 @@ def test_the_values_of_secret_fields_are_masked_in_every_log_format() -> None:
         assert secret not in out, secret
     assert "page=2" in out
     assert '"tokenCount":5' in out
+
+
+def test_a_value_cut_before_its_closing_quote_is_still_masked() -> None:
+    # Output is cut to a width; a quoted secret can lose its closing quote.
+    out = redact('{"msg":"login","password":"hunter2')
+
+    assert "hunter2" not in out
+    assert '"msg":"login"' in out
+
+
+def test_a_secret_header_in_the_middle_of_a_rendered_row_is_masked() -> None:
+    out = redact("15:35:04.973  emailer  info  Cookie: sid=abc123; theme=dark")
+
+    assert "abc123" not in out
+    assert out.startswith("15:35:04.973  emailer  info  Cookie: ")
+
+
+def test_a_long_run_of_backslashes_does_not_stall_redaction() -> None:
+    # Overlapping alternatives made this exponential (24 backslashes: 12 ms, 40: seconds).
+    started = time.perf_counter()
+
+    redact('"password":"' + "\\" * 40 + "x")
+
+    assert time.perf_counter() - started < 0.5
 
 
 def test_evidence_without_secrets_passes_unchanged() -> None:
