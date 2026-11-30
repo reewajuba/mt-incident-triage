@@ -55,6 +55,7 @@ class Timeline:
     operation: str = ""
     template: str = ""  # the catalog's template key, locale prefix removed
     triggers: list[str] = field(default_factory=list)  # trigger codes, e.g. "B-2"
+    notes: list[str] = field(default_factory=list)  # what was not read, shown with it
 
     @property
     def hops(self) -> list[str]:
@@ -189,7 +190,7 @@ def find_timelines(
     if not (correlation_id or trace_id):
         raise ValueError("give a correlation id or a trace_id")
 
-    def oldest_first(**filters: str | int) -> list[LogLine]:
+    def oldest_first(**filters: str | int) -> LogView:
         q = LogQuery.model_validate(
             {
                 "env": env,
@@ -200,23 +201,39 @@ def find_timelines(
                 **filters,
             },
         )
-        return _lines(search.run(q))
+        return search.run(q)
 
     traces = [trace_id] if trace_id else []
+    more_traces = 0
     if correlation_id and not trace_id:
         filters: dict[str, str | int] = {"correlation_id": correlation_id, "limit": ANCHOR_LIMIT}
         if text:
             filters["text"] = text
-        anchor = oldest_first(**filters)
+        anchor = _lines(oldest_first(**filters))
         # The search matches the phrase's words in any order; follow only the traces of
         # lines that hold the phrase itself.
         holding = [ln for ln in anchor if text.lower() in ln.message.lower()] if text else anchor
-        traces = _trace_ids(holding)[:MAX_TRACES]
+        found = _trace_ids(holding)
+        traces, more_traces = found[:MAX_TRACES], max(0, len(found) - MAX_TRACES)
         if not traces:
             return build_timelines(anchor, "", search.smap) if anchor else []
     timelines: list[Timeline] = []
     for tid in traces:
-        timelines += build_timelines(oldest_first(text=tid, limit=TRACE_LIMIT), tid, search.smap)
+        view = oldest_first(text=tid, limit=TRACE_LIMIT)
+        built = build_timelines(_lines(view), tid, search.smap)
+        if view.total > TRACE_LIMIT:
+            for t in built:
+                t.notes.append(
+                    f"trace has {view.total} matching lines; only the first {TRACE_LIMIT} "
+                    "were read, so a Gap may be a line not fetched",
+                )
+        timelines += built
+    if more_traces:
+        for t in timelines:
+            t.notes.append(
+                f"{more_traces} more trace(s) name this id and were not read; "
+                "narrow with text (e.g. a trigger code) to reach another",
+            )
     return sorted(timelines, key=lambda t: t.entries[0].timestamp)
 
 
@@ -256,6 +273,7 @@ def format_timelines(
             f"{first[:10]} {first[11:23]} → {last[11:23]} UTC · {' → '.join(services)}\n"
             f"  Hops: {' → '.join(t.hops) or 'none recognised'}"
         )
+        head += "".join(f"\n  Note: {note}" for note in t.notes)
         if diagnose is not None:
             head += "\n" + diagnose(t)
         rows = [

@@ -220,17 +220,20 @@ measurable. Order is fixed; duration is not.
 ### Phase 2 — Timeline and gap tools over live logs, via MCP (DECISION CHANGE, 28 Nov 2026)
 
 - **Before building (done 29 Nov, §9 item 2):** `trace_id` spans all four
-  services, so `timeline` starts from the ticket's id (correlation, user or org),
-  finds a line that also holds a `trace_id`, then fetches every line with that
+  services, so `timeline` starts from a correlation id (or a `trace_id`; user and
+  org ids cover many traces and stay with `search_logs`, owner, 29 Nov), optionally
+  narrowed by a phrase, finds a line that also holds a `trace_id`, then fetches every line with that
   `trace_id`. One trace can hold several events (a request and, later, its
   completion); they are told apart by correlation id, one Timeline each.
   `eventId` cannot: notification and emailer lines do not log it.
-- **Build:** `Evidence` model (ordered Timeline, one entry per Hop, each with
-  index, doc id, timestamp, fields kept), built from live searches and their
-  snapshots. `timeline(correlation_id)` (or `trace_id`) returns the Timeline across
+- **Build:** the evidence model is the Timeline and its Entries (owner, 30 Nov):
+  one Entry per log line, oldest first, each with its Hop, document ref
+  (`index/doc id`) and timestamp, built from live searches and their snapshots.
+  `timeline(correlation_id)` (or `trace_id`) returns the Timeline across
   services. `expected_chain(operation)` returns the Hops the catalog expects.
-  `find_gap` names the first expected Hop missing from the Timeline. All three
-  are read-only MCP tools beside `search_logs`, and `triage-mcp` is registered
+  `find_gap` names the first expected Hop missing from the Timeline. `timeline` is
+  a read-only MCP tool beside `search_logs`; the Expected chain and Gaps come in
+  its reply, not as separate MCP tools (owner, 30 Nov). `triage-mcp` is registered
   in Cursor. A redaction step masks secrets in tool output (not emails: DECISION
   CHANGE 29 Nov), with a test corpus.
 - **Learn:** tool design for an agent (what one call returns, how it fails),
