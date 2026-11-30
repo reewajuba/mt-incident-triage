@@ -1,4 +1,4 @@
-.PHONY: install lint test check eval catalog chat help
+.PHONY: install lint test check eval eval-gaps catalog chat help
 
 -include .env
 export
@@ -22,7 +22,10 @@ test: ## Run the test suite
 check: lint test ## The gate
 
 eval: ## Question -> LogQuery eval: real LLM calls (needs the LLM in .env)
-	TRIAGE_EVAL=1 $(PY) -m pytest evals/ -v -s
+	TRIAGE_EVAL=1 $(PY) -m pytest evals/test_logquery.py -v -s
+
+eval-gaps: ## Phase 2 Gap eval: live read-only searches (needs a fresh Dashboards cookie)
+	TRIAGE_EVAL_LIVE=1 $(PY) -m pytest evals/test_gaps.py -q -s
 
 catalog: ## Rebuild the operation catalog from workspace.yaml
 	$(VENV)/triage catalog build

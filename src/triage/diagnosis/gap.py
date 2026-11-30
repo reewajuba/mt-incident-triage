@@ -89,6 +89,34 @@ def load_catalog() -> Catalog | None:
     return Catalog.load(path) if path.is_file() else None
 
 
+def chain_for(timeline: Timeline, catalog: Catalog | None) -> tuple[list[HopName] | None, str]:
+    """The Expected chain of a Timeline, and where it came from.
+
+    From the Operation when the catalog knows it, else from the email template.
+
+    @param timeline - The observed Timeline
+    @param catalog - The operation catalog, or None when none is built
+    @returns The chain (None when nothing names one), and a short source text
+    """
+    if catalog is None:
+        return None, "Expected chain: no catalog (run: triage catalog build)"
+    entry = catalog.lookup(timeline.operation) if timeline.operation else None
+    if entry is not None:
+        return expected_chain(entry), f"Operation {timeline.operation}"
+    if timeline.template:
+        chain, known = template_chain(catalog, timeline.template)
+        where = "on a trigger row" if known else "not in the catalog: renamed or removed?"
+        operation = (
+            f"Operation {timeline.operation} not in the catalog"
+            if timeline.operation
+            else "No Operation named"
+        )
+        return chain, f"{operation}; template {timeline.template} ({where})"
+    if timeline.operation:
+        return None, f"Operation {timeline.operation}: not in the catalog"
+    return None, "Operation: not named on these lines (the resolver logs it)"
+
+
 def describe(timeline: Timeline, catalog: Catalog | None) -> str:
     """Operation, Expected chain and Gap of one Timeline, as lines under its header.
 
@@ -96,28 +124,10 @@ def describe(timeline: Timeline, catalog: Catalog | None) -> str:
     @param catalog - The operation catalog, or None when none is built
     @returns The text (indented two spaces)
     """
-    if catalog is None:
-        return "  Expected chain: no catalog (run: triage catalog build)"
-    entry = catalog.lookup(timeline.operation) if timeline.operation else None
-    if entry is not None:
-        chain = expected_chain(entry)
-        lines = [f"  Operation {timeline.operation} · Expected: {' → '.join(chain)}"]
-    elif timeline.template:
-        chain, known = template_chain(catalog, timeline.template)
-        source = "on a trigger row" if known else "not in the catalog: renamed or removed?"
-        operation = (
-            f"Operation {timeline.operation} not in the catalog"
-            if timeline.operation
-            else "No Operation named"
-        )
-        lines = [
-            f"  {operation}; template {timeline.template} ({source}) · "
-            f"Expected: {' → '.join(chain)}",
-        ]
-    elif timeline.operation:
-        return f"  Operation {timeline.operation}: not in the catalog; no Expected chain"
-    else:
-        return "  Operation: not named on these lines (the resolver logs it); no Expected chain"
+    chain, source = chain_for(timeline, catalog)
+    if chain is None:
+        return f"  {source}; no Expected chain"
+    lines = [f"  {source} · Expected: {' → '.join(chain)}"]
     gap = find_gap(timeline, chain)
     if gap is None:
         lines.append("  No Gap: every expected Hop was observed")
