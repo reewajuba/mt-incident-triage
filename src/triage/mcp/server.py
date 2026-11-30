@@ -8,23 +8,22 @@ and every log text passes through `redact` first: the client's model reads it.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from pydantic import ValidationError
 
 from triage.core.logging import setup_logging
-from triage.diagnosis.gap import describe, load_catalog
-from triage.evidence.redact import redact, redact_timelines, redact_view
+from triage.diagnosis.answer import answer_timeline
+from triage.diagnosis.gap import load_catalog
+from triage.evidence.redact import redact, redact_view
 from triage.logs import LogQuery, UnknownServiceError
 from triage.logs.client import LogSourceError, NotAllowedError, SessionExpiredError
-from triage.logs.compile import iso
 from triage.logs.digest import format_digest
 from triage.logs.query import Level
 from triage.logs.render import format_text
 from triage.logs.runner import LogSearch
-from triage.logs.timeline import find_timelines, format_timelines
 from triage.mcp.envelope import ok
 
 _HINT = "Call again with raw=true for every line, or narrow by correlation_id or text."
@@ -144,13 +143,15 @@ async def timeline(
     """
     global _search
     try:
-        window = LogQuery.model_validate(
-            {"env": env, "last_minutes": last_minutes, "start": start, "end": end},
-        )
+        catalog = load_catalog()
+    except (OSError, ValidationError) as exc:
+        return _failure("catalog_unreadable", str(exc), "Rebuild it: triage catalog build.")
+    try:
         _search = _search or LogSearch()
-        found = await asyncio.to_thread(
-            find_timelines,
+        answer = await asyncio.to_thread(
+            answer_timeline,
             _search,
+            catalog,
             correlation_id=correlation_id,
             trace_id=trace_id,
             text=text,
@@ -165,19 +166,9 @@ async def timeline(
         return _failure("invalid_query", str(exc), "Give a correlation_id or a trace_id.")
     except LogSourceError as exc:
         return _source_failure(exc)
-    try:
-        catalog = load_catalog()
-    except (OSError, ValidationError) as exc:
-        return _failure("catalog_unreadable", str(exc), "Rebuild it: triage catalog build.")
-    since, until = window.window(datetime.now(UTC))
-    text = format_timelines(
-        redact_timelines(found),
-        asked=correlation_id or "",
-        window=(iso(since), iso(until)),
-        diagnose=lambda t: describe(t, catalog),
-    )
+    found = answer.timelines
     return ok(
-        redact(text),
+        answer.text(redacted=True),
         timelines=len(found),
         correlation_ids=[t.correlation_id for t in found],
         trace_ids=sorted({t.trace_id for t in found if t.trace_id}),

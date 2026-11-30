@@ -19,9 +19,10 @@ from typing import Any
 
 import pytest
 
-from triage.diagnosis.gap import chain_for, find_gap, load_catalog
+from triage.catalog.models import Catalog
+from triage.diagnosis.answer import answer_timeline
+from triage.diagnosis.gap import load_catalog
 from triage.logs.runner import LogSearch
-from triage.logs.timeline import find_timelines
 
 if os.environ.get("TRIAGE_EVAL_LIVE") != "1":
     pytest.skip("live log searches: run with `make eval-gaps`", allow_module_level=True)
@@ -31,36 +32,37 @@ RESULTS_DIR = Path.home() / ".triage" / "evals"
 PASS_MARK = 9
 
 
-def _diagnose(case: dict[str, Any], search: LogSearch) -> dict[str, Any]:
-    timelines = find_timelines(
+def _diagnose(case: dict[str, Any], search: LogSearch, catalog: Catalog | None) -> dict[str, Any]:
+    answer = answer_timeline(
         search,
+        catalog,
         correlation_id=case["correlation_id"],
         text=case.get("trigger"),
         last_minutes=None,
         start=datetime.fromisoformat(case["start"]),
         end=datetime.fromisoformat(case["end"]),
     )
-    asked = [t for t in timelines if t.correlation_id == case["correlation_id"]] or timelines
     # A scheduled run shares one correlation id across many events: the case names
     # the trigger of the event it means.
-    if case.get("trigger"):
-        asked = [t for t in asked if case["trigger"] in t.triggers]
-    if not asked:
+    timeline = answer.asked_timeline(case.get("trigger"))
+    if timeline is None:
         return {"got": "no Timeline", "hops": [], "source": "", "pass": False}
-    timeline = asked[0]
-    chain, source = chain_for(timeline, load_catalog())
-    if chain is None:
-        return {"got": "no Expected chain", "hops": timeline.hops, "source": source, "pass": False}
-    gaps = sorted(g.hop for g in find_gap(timeline, chain))
+    found = answer.diagnose(timeline)
+    if found.chain is None:
+        return {"got": "no Expected chain", "hops": timeline.hops, "source": found.source,
+                "pass": False}
+    gaps = sorted(g.hop for g in found.gaps)
     want = [case["expect"]] if case["expect"] else []
     got = ", ".join(gaps) or None
-    return {"got": got, "hops": timeline.hops, "source": source, "pass": gaps == want}
+    return {"got": got, "hops": timeline.hops, "source": found.source, "pass": gaps == want}
 
 
 def test_find_gap_names_the_right_hop_for_at_least_nine_of_ten() -> None:
     cases = [json.loads(line) for line in CASES_FILE.read_text().splitlines() if line.strip()]
-    search = LogSearch()
-    results = [{"id": c["id"], "expect": c["expect"], **_diagnose(c, search)} for c in cases]
+    search, catalog = LogSearch(), load_catalog()
+    results = [
+        {"id": c["id"], "expect": c["expect"], **_diagnose(c, search, catalog)} for c in cases
+    ]
 
     print()
     for r in results:

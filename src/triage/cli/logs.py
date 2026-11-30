@@ -12,15 +12,14 @@ import typer
 from pydantic import ValidationError
 from rich.console import Console
 
-from triage.diagnosis.gap import describe, load_catalog
+from triage.diagnosis.answer import answer_timeline
+from triage.diagnosis.gap import load_catalog
 from triage.diagnosis.page import render_page, write_page
 from triage.logs import LogQuery, UnknownServiceError, compile_query
 from triage.logs.client import LogSourceError, SessionExpiredError
-from triage.logs.compile import iso
 from triage.logs.digest import format_digest, format_problem, problems
 from triage.logs.render import LogView, format_text
 from triage.logs.runner import LogSearch
-from triage.logs.timeline import find_timelines, format_timelines
 
 console = Console()
 
@@ -144,21 +143,19 @@ def timeline_cmd(
         console.print("[red]give --corr or --trace[/]", highlight=False)
         raise typer.Exit(2)
     try:
-        window = LogQuery.model_validate(
-            {"env": env, "last_minutes": parse_last(last), "start": start, "end": end},
-        )
-        timelines = find_timelines(
+        answer = answer_timeline(
             LogSearch(),
+            load_catalog(),
             correlation_id=correlation_id,
             trace_id=trace_id,
             text=text,
             env=env,
-            last_minutes=window.last_minutes,
+            last_minutes=parse_last(last),
             start=start,
             end=end,
         )
     except ValidationError as exc:
-        console.print(f"[red]invalid window:[/] {exc}", highlight=False)
+        console.print(f"[red]invalid window or catalog:[/] {exc}", highlight=False)
         raise typer.Exit(2) from None
     except SessionExpiredError as exc:
         console.print(f"[red]session:[/] {exc}", highlight=False)
@@ -169,22 +166,13 @@ def timeline_cmd(
     except LogSourceError as exc:
         console.print(f"[red]log cluster:[/] {exc}", highlight=False)
         raise typer.Exit(1) from None
-    since, until = window.window(datetime.now(UTC))
-    catalog = load_catalog()
-    _print(
-        format_timelines(
-            timelines,
-            asked=correlation_id or "",
-            window=(iso(since), iso(until)),
-            diagnose=lambda t: describe(t, catalog),
-        ),
-    )
-    if html and timelines:
+    _print(answer.text())
+    if html and answer.timelines:
         page = render_page(
-            timelines,
-            catalog,
-            asked=correlation_id or "",
-            window=(iso(since), iso(until)),
+            answer.timelines,
+            answer.catalog,
+            asked=answer.asked,
+            window=answer.window,
         )
         path = write_page(page, correlation_id or trace_id or "")
         console.print(f"\nPage: {path.as_uri()}", highlight=False)
