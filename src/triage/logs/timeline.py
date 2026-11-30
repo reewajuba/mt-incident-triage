@@ -115,9 +115,21 @@ def build_timelines(
             timeline.operation = m.group(1)
         if not timeline.template and line.service == "emailer":
             timeline.template = _template(f.headline)
-        for code in _TRIGGER.findall(line.message):
+        codes = _TRIGGER.findall(line.message)
+        for code in codes:
             if code not in timeline.triggers:
                 timeline.triggers.append(code)
+        hop = _hop(smap, line.service, f.headline)
+        # Pre-prod's scheduled runs log no "Dispatch engine message received" (29 Nov);
+        # a trigger code exists only once the message was routed to a trigger row.
+        if (
+            not hop
+            and smap is not None
+            and codes
+            and line.service == "notification"
+            and "DISPATCH_INBOUND" not in timeline.hops
+        ):
+            hop = "DISPATCH_INBOUND"
         timeline.entries.append(
             Entry(
                 timestamp=line.timestamp,
@@ -125,7 +137,7 @@ def build_timelines(
                 headline=f.headline,
                 level=f.level,
                 ref=line.ref,
-                hop=_hop(smap, line.service, f.headline),
+                hop=hop,
             ),
         )
     return list(timelines.values())
@@ -190,7 +202,7 @@ def find_timelines(
     if not (correlation_id or trace_id):
         raise ValueError("give a correlation id or a trace_id")
 
-    def oldest_first(**filters: str | int) -> LogView:
+    def oldest_first(**filters: str | int | list[str]) -> LogView:
         q = LogQuery.model_validate(
             {
                 "env": env,
@@ -217,15 +229,24 @@ def find_timelines(
         traces, more_traces = found[:MAX_TRACES], max(0, len(found) - MAX_TRACES)
         if not traces:
             return build_timelines(anchor, "", search.smap) if anchor else []
+    # One search per service: a scheduled run's resolver logs thousands of lines first,
+    # and a single capped search would never reach the services after it.
+    services = [s for s, svc in search.smap.services.items() if env in svc.deployments]
     timelines: list[Timeline] = []
     for tid in traces:
-        view = oldest_first(text=tid, limit=TRACE_LIMIT)
-        built = build_timelines(_lines(view), tid, search.smap)
-        if view.total > TRACE_LIMIT:
+        lines: list[LogLine] = []
+        cut: list[str] = []
+        for service in services:
+            view = oldest_first(text=tid, services=[service], limit=TRACE_LIMIT)
+            lines += _lines(view)
+            if view.total > TRACE_LIMIT:
+                cut.append(f"{service} {view.total}")
+        built = build_timelines(lines, tid, search.smap)
+        if cut:
             for t in built:
                 t.notes.append(
-                    f"trace has {view.total} matching lines; only the first {TRACE_LIMIT} "
-                    "were read, so a Gap may be a line not fetched",
+                    f"trace has more than {TRACE_LIMIT} lines in {', '.join(cut)}; only the "
+                    f"first {TRACE_LIMIT} of each were read, so a Gap may be a line not fetched",
                 )
         timelines += built
     if more_traces:

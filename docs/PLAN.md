@@ -37,6 +37,16 @@ The conversation that produced this plan measured the real workspace at
 > (06:00 run, 29 Nov: 101 B-2 events, one trace_id); `timeline` fetches a trace's
 > first 500 lines, so a late event in it is not reached. Fix later: build the
 > Timeline from the events holding the narrowing phrase.
+>
+> **Status, 30 Nov 2026 (evening):** phase 2 is merged into `main` and pushed
+> (review fixes included). Added the Timeline page (DECISION CHANGE §2 and §8):
+> `triage timeline --html` writes one standalone HTML file to `~/.triage/timelines/`.
+> `make eval-gaps` 10/10: `timeline` reads a trace one service at a time (500 lines
+> each), so the resolver's lines of a scheduled run no longer hide the notification
+> service's; pre-prod's scheduled run logs no "Dispatch engine message received", so
+> the first notification line naming a trigger code proves DISPATCH_INBOUND (owner,
+> 30 Nov). The phrase-based Timeline was not needed. `make check`: 103 tests. Left in
+> phase 2: one question through `triage-mcp` from Cursor.
 
 ## 1. The problem
 

@@ -200,6 +200,41 @@ def test_a_timeline_knows_the_triggers_the_notification_service_names() -> None:
     assert timeline.triggers == ["B-2"]
 
 
+def _with_trigger(message: str, code: str = "B-2") -> str:
+    return _inspect(message).replace(
+        "    serviceName: 'mt-notification-service',",
+        f"    serviceName: 'mt-notification-service',\n    triggerCode: '{code}',",
+    )
+
+
+def test_the_first_notification_line_naming_a_trigger_proves_dispatch_inbound() -> None:
+    # Shape of 84a83a94…, 29 Nov: pre-prod's scheduled run logs no "Dispatch engine
+    # message received"; a trigger code exists only once the message was routed.
+    dispatching = _with_trigger("Dispatching in-app notification via beacon")
+    succeeded = _with_trigger("Beacon signal request succeeded")
+    failed = _with_trigger("Failed to deliver in-app notification after retries")
+    lines = [
+        _line("06:00:02.101", "notification", dispatching),
+        _line("06:00:02.140", "notification", succeeded),
+        _line("06:00:02.300", "notification", failed),
+    ]
+
+    (timeline,) = build_timelines(lines, TRACE, ServiceMap.load())
+
+    assert [e.hop for e in timeline.entries] == ["DISPATCH_INBOUND", "BEACON_SENT", ""]
+
+
+def test_a_trigger_code_adds_no_hop_when_dispatch_inbound_was_logged() -> None:
+    lines = [
+        _line("06:00:02.100", "notification", _inspect("Dispatch engine message received")),
+        _line("06:00:02.101", "notification", _with_trigger("Dispatching in-app notification")),
+    ]
+
+    (timeline,) = build_timelines(lines, TRACE, ServiceMap.load())
+
+    assert [e.hop for e in timeline.entries] == ["DISPATCH_INBOUND", ""]
+
+
 def test_the_resolver_publishing_a_scheduled_event_proves_it_was_enriched() -> None:
     published = _pino("Published schedular operation notification event", COMPLETED)  # as logged
 
