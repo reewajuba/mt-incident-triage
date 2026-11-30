@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from rich.console import Console
 
 from triage.diagnosis.gap import describe, load_catalog
+from triage.diagnosis.page import render_page, write_page
 from triage.logs import LogQuery, UnknownServiceError, compile_query
 from triage.logs.client import LogSourceError, SessionExpiredError
 from triage.logs.compile import iso
@@ -133,6 +134,10 @@ def timeline_cmd(
     last: Annotated[str, typer.Option("--last", help="Window ending now: 2h, 1d, 7d")] = "1d",
     start: Annotated[datetime | None, typer.Option(help="Absolute start, UTC")] = None,
     end: Annotated[datetime | None, typer.Option(help="Absolute end, UTC")] = None,
+    html: Annotated[
+        bool,
+        typer.Option("--html", help="Also write the Timeline page and open it in the browser"),
+    ] = False,
 ) -> None:
     """One event's Timeline across services, from a correlation id or a trace_id (read-only)."""
     if not (correlation_id or trace_id):
@@ -174,6 +179,16 @@ def timeline_cmd(
             diagnose=lambda t: describe(t, catalog),
         ),
     )
+    if html and timelines:
+        page = render_page(
+            timelines,
+            catalog,
+            asked=correlation_id or "",
+            window=(iso(since), iso(until)),
+        )
+        path = write_page(page, correlation_id or trace_id or "")
+        console.print(f"\nPage: {path.as_uri()}", highlight=False)
+        typer.launch(str(path))
 
 
 _HELP = """Ask for logs in plain words, e.g.

@@ -75,6 +75,9 @@ Pre-prod OpenSearch, through the Dashboards console proxy. Only `_search`, `_cou
    Each Timeline lists the Hops it reached (`logs.yaml` maps the log line that proves
    each), its Operation's Expected chain from the catalog (`triage catalog build`), and
    the Gap: the first expected Hop after the furthest one observed.
+   Add `--html` to also open the Timeline page in the browser: one column per service,
+   the Expected chain with its Gaps marked, and a switch to show only Hop lines. Pages
+   are saved to `~/.triage/timelines/` (secrets masked, emails kept; do not share).
 5. From Claude Code or Cursor: the MCP server `triage-mcp` (stdio) exposes `search_logs`
    and `timeline`.
 

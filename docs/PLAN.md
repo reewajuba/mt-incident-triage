@@ -128,6 +128,16 @@ CHANGE" and the reason.
   and Bearer tokens, and the values of authorization, cookie, password, secret,
   API-key and token fields. It runs on every MCP reply and on the lines chat
   `explain` sends to the model; the terminal shows raw lines and snapshots stay raw.
+- **DECISION CHANGE (30 Nov 2026) — §8: a Timeline page is built.** Reason: a
+  Timeline is visual (services side by side, Hops in order, a branch per channel),
+  and a scheduled run's trace of hundreds of lines is hard to read as text.
+  `triage timeline --html` writes one standalone HTML file (no server, no scripts,
+  no new dependency) from the same Timeline, Expected chain and Gaps as the MCP
+  reply: one column per service, the chain with each Hop reached, implied, Gap or
+  not reached, and a switch to show only lines that prove a Hop. Secrets are masked
+  and log text escaped; emails kept. Files go to `~/.triage/timelines/` (mode 600),
+  outside the repo. A local `triage ui` (Timeline and report approval) is
+  reconsidered after phase 3; LangGraph Studio covers graph debugging.
 - **Facts the change rests on (live cluster, 24 Nov 2026).** The backend is
   OpenSearch (Dashboards 2.19.0), not Elasticsearch. Index names do not match
   services (`telegraf-*` holds the resolver and emailer; `mtf-authorizer-app-*`
@@ -351,7 +361,8 @@ mtf-nextgen/mt-incident-triage/
 ## 8. What is not built
 
 - ~~A chat UI.~~ DECISION CHANGE (25 Nov 2026): `triage chat` is built in
-  phase 1, a terminal chat over the log query tool. A web UI is still not built.
+  phase 1, a terminal chat over the log query tool. A web UI is still not built;
+  DECISION CHANGE (30 Nov 2026): a static Timeline page is (`triage timeline --html`).
 - A log indexer or log embeddings. Elasticsearch is the index.
 - A memory or wiki. The report store is the only knowledge that accumulates,
   and it accumulates by itself.
