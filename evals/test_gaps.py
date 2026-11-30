@@ -35,6 +35,7 @@ def _diagnose(case: dict[str, Any], search: LogSearch) -> dict[str, Any]:
     timelines = find_timelines(
         search,
         correlation_id=case["correlation_id"],
+        text=case.get("trigger"),
         last_minutes=None,
         start=datetime.fromisoformat(case["start"]),
         end=datetime.fromisoformat(case["end"]),

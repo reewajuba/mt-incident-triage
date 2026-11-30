@@ -125,6 +125,10 @@ def logs_cmd(
 def timeline_cmd(
     correlation_id: Annotated[str | None, typer.Option("--corr", "-c")] = None,
     trace_id: Annotated[str | None, typer.Option("--trace")] = None,
+    text: Annotated[
+        str | None,
+        typer.Option("--text", "-t", help="Phrase the event must hold, e.g. a trigger code"),
+    ] = None,
     env: Annotated[str, typer.Option("--env", "-e")] = "preprod",
     last: Annotated[str, typer.Option("--last", help="Window ending now: 2h, 1d, 7d")] = "1d",
     start: Annotated[datetime | None, typer.Option(help="Absolute start, UTC")] = None,
@@ -142,6 +146,7 @@ def timeline_cmd(
             LogSearch(),
             correlation_id=correlation_id,
             trace_id=trace_id,
+            text=text,
             env=env,
             last_minutes=window.last_minutes,
             start=start,

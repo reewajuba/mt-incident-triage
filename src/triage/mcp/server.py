@@ -117,12 +117,16 @@ async def search_logs(
 async def timeline(
     correlation_id: str | None = None,
     trace_id: str | None = None,
+    text: str | None = None,
     env: str = "preprod",
     last_minutes: int | None = 1440,
     start: datetime | None = None,
     end: datetime | None = None,
 ) -> dict[str, Any]:
     """One event's Timeline across services (read-only), from a correlation id or a trace_id.
+
+    A scheduled run shares one correlation id across many events: pass text (e.g. a
+    trigger code like "B-2", or an error phrase) to start from the event you mean.
 
     Finds the trace(s) the correlation id ran in and returns every line of them: one
     Timeline per correlation id (a request and its later completion are two), oldest
@@ -141,6 +145,7 @@ async def timeline(
             _search,
             correlation_id=correlation_id,
             trace_id=trace_id,
+            text=text,
             env=env,
             last_minutes=last_minutes,
             start=start,

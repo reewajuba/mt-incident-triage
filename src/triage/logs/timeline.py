@@ -161,6 +161,7 @@ def find_timelines(
     *,
     correlation_id: str | None = None,
     trace_id: str | None = None,
+    text: str | None = None,
     env: str = "preprod",
     last_minutes: int | None = 1440,
     start: datetime | None = None,
@@ -176,6 +177,8 @@ def find_timelines(
     @param search - The read-only log search
     @param correlation_id - Correlation id to start from
     @param trace_id - Or a trace to show directly
+    @param text - A phrase the starting lines must hold (e.g. a trigger code): a
+        scheduled run shares one correlation id across many events and traces
     @param env - Environment
     @param last_minutes - Relative window ending now (ignored when start is set)
     @param start - Absolute window start, UTC
@@ -201,8 +204,14 @@ def find_timelines(
 
     traces = [trace_id] if trace_id else []
     if correlation_id and not trace_id:
-        anchor = oldest_first(correlation_id=correlation_id, limit=ANCHOR_LIMIT)
-        traces = _trace_ids(anchor)[:MAX_TRACES]
+        filters: dict[str, str | int] = {"correlation_id": correlation_id, "limit": ANCHOR_LIMIT}
+        if text:
+            filters["text"] = text
+        anchor = oldest_first(**filters)
+        # The search matches the phrase's words in any order; follow only the traces of
+        # lines that hold the phrase itself.
+        holding = [ln for ln in anchor if text.lower() in ln.message.lower()] if text else anchor
+        traces = _trace_ids(holding)[:MAX_TRACES]
         if not traces:
             return build_timelines(anchor, "", search.smap) if anchor else []
     timelines: list[Timeline] = []
