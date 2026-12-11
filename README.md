@@ -49,10 +49,17 @@ the builder parses. Paths in the catalog are relative to that folder.
 Pre-prod OpenSearch, through the Dashboards console proxy. Only `_search`, `_count`,
 `_field_caps`, `_mapping` and `_cat/indices` are allowed, always as `GET`.
 
-1. Log in to Dashboards in the browser. In DevTools → Network, copy the `cookie` request
-   header of any `_dashboards/api/...` request. Save it **with an editor** (never in a chat)
-   as one line in `~/.triage/opensearch-session.header`:
+1. Log in to Dashboards in **Chrome** (macOS). The tool reads that session from Chrome's
+   own cookie store: only the cookies for the Dashboards host, decrypted with the
+   "Chrome Safe Storage" key from the Keychain (macOS asks once for permission), never
+   logged. When the session expires, open Dashboards in Chrome and log in again.
+   Chrome writes new cookies to disk within about 30 s of a login.
+
+   If Chrome has no session, the tool falls back to a cookie file: in DevTools → Network,
+   copy the `cookie` request header of any `_dashboards/api/...` request and save it
+   **with an editor** (never in a chat) as one line in `~/.triage/opensearch-session.header`:
    `Cookie: <value>` (then `chmod 600` the file). It lasts a few hours.
+   `TRIAGE_COOKIE_SOURCE=chrome` or `=file` forces one source (default `auto`: Chrome, then file).
 2. Search with flags:
    ```bash
    .venv/bin/triage logs -s notification -e preprod --last 30m -l error

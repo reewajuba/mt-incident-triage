@@ -8,10 +8,11 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import structlog
 
-from triage.logs.client import DEFAULT_COOKIE_FILE, LogClient, SearchClient
+from triage.logs.client import DEFAULT_COOKIE_FILE, LogClient, SearchClient, cookie_sources
 from triage.logs.compile import CompiledQuery, compile_neighbours, compile_query
 from triage.logs.query import LogQuery
 from triage.logs.render import LogView, render
@@ -34,18 +35,23 @@ class LogSearch:
 
         @param smap - Service map; defaults to the packaged logs.yaml (or $TRIAGE_LOGS_MAP)
         @param client - Read-only client; defaults to the Dashboards proxy with the
-            cookie file at $TRIAGE_COOKIE_FILE or ~/.triage/opensearch-session.header.
+            session from Chrome, then the cookie file at $TRIAGE_COOKIE_FILE or
+            ~/.triage/opensearch-session.header ($TRIAGE_COOKIE_SOURCE=auto|chrome|file).
             A Case bundle's recorder or replayer also fits
         @param snapshot_dir - Where each run is saved; None disables snapshots
         """
         map_path = os.environ.get("TRIAGE_LOGS_MAP")
         self.smap = smap or ServiceMap.load(Path(map_path) if map_path else None)
-        cookie = Path(os.environ.get("TRIAGE_COOKIE_FILE", str(DEFAULT_COOKIE_FILE)))
-        self.client = client or LogClient(
-            self.smap.dashboards.base_url,
-            cookie,
-            tls_name=self.smap.dashboards.tls_name,
-        )
+        if client is None:
+            base_url = self.smap.dashboards.base_url
+            cookie_file = Path(os.environ.get("TRIAGE_COOKIE_FILE", str(DEFAULT_COOKIE_FILE)))
+            mode = os.environ.get("TRIAGE_COOKIE_SOURCE", "auto")
+            client = LogClient(
+                base_url,
+                cookie_sources(mode, urlparse(base_url).hostname or "", cookie_file),
+                tls_name=self.smap.dashboards.tls_name,
+            )
+        self.client = client
         self.snapshot_dir = snapshot_dir
 
     def run(self, q: LogQuery, *, now: datetime | None = None) -> LogView:

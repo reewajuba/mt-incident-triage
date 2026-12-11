@@ -13,7 +13,8 @@ import httpx
 import pytest
 
 from triage.logs import CompiledQuery
-from triage.logs.client import LogClient, NotAllowedError, SessionExpiredError
+from triage.logs.chrome import ChromeCookieError
+from triage.logs.client import LogClient, NotAllowedError, SessionExpiredError, cookie_sources
 
 BASE = "https://dashboards.example/_dashboards"
 COOKIE_VALUE = "security_authentication=Fe26.2**fake-session-value"
@@ -118,3 +119,73 @@ def test_missing_cookie_file_is_a_session_error(tmp_path: Path) -> None:
 
     with pytest.raises(SessionExpiredError, match="absent.header"):
         client.request("_cat/indices")
+
+
+# --- Where the session comes from: Chrome first, then the cookie file ---
+
+CHROME_VALUE = "security_authentication=Fe26.2**from-chrome"
+HOST = "dashboards.example"
+
+
+def _chrome_has_session(host: str) -> str:
+    assert host == HOST
+    return CHROME_VALUE
+
+
+def _chrome_has_none(host: str) -> str:
+    raise ChromeCookieError(f"no Chrome session for {host}: open Dashboards in Chrome and log in")
+
+
+def test_auto_sends_the_chrome_session_when_chrome_has_one(cookie_file: Path) -> None:
+    seen: list[httpx.Request] = []
+    client = LogClient(
+        BASE,
+        cookie_sources("auto", HOST, cookie_file, chrome=_chrome_has_session),
+        transport=httpx.MockTransport(lambda r: seen.append(r) or httpx.Response(200, json={})),
+    )
+
+    client.request("_cat/indices")
+
+    assert seen[0].headers["cookie"] == CHROME_VALUE
+
+
+def test_auto_falls_back_to_the_cookie_file_when_chrome_has_none(cookie_file: Path) -> None:
+    seen: list[httpx.Request] = []
+    client = LogClient(
+        BASE,
+        cookie_sources("auto", HOST, cookie_file, chrome=_chrome_has_none),
+        transport=httpx.MockTransport(lambda r: seen.append(r) or httpx.Response(200, json={})),
+    )
+
+    client.request("_cat/indices")
+
+    assert seen[0].headers["cookie"] == COOKIE_VALUE
+
+
+def test_expired_chrome_session_says_log_in_with_chrome(cookie_file: Path) -> None:
+    client = LogClient(
+        BASE,
+        cookie_sources("auto", HOST, cookie_file, chrome=_chrome_has_session),
+        transport=httpx.MockTransport(lambda r: httpx.Response(401, json={})),
+    )
+
+    with pytest.raises(SessionExpiredError) as info:
+        client.request("_cat/indices")
+
+    assert "session from Chrome has expired" in str(info.value)
+    assert "log in again" in str(info.value)
+    assert "Fe26" not in str(info.value)
+
+
+def test_no_session_anywhere_names_every_place_it_looked(tmp_path: Path) -> None:
+    client = LogClient(
+        BASE,
+        cookie_sources("auto", HOST, tmp_path / "absent.header", chrome=_chrome_has_none),
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})),
+    )
+
+    with pytest.raises(SessionExpiredError) as info:
+        client.request("_cat/indices")
+
+    assert "no Chrome session for dashboards.example" in str(info.value)
+    assert "absent.header" in str(info.value)
