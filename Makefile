@@ -1,4 +1,4 @@
-.PHONY: install lint test check eval eval-gaps eval-cases catalog chat help
+.PHONY: install lint test check eval eval-gaps eval-cases eval-retrieval catalog chat help
 
 -include .env
 export
@@ -29,6 +29,9 @@ eval-gaps: ## Phase 2 Gap eval: live read-only searches (needs a fresh Dashboard
 
 eval-cases: ## Phase 3 eval: the 10 cases through the graph (records missing bundles live; needs the LLM)
 	TRIAGE_EVAL_CASES=1 $(PY) -m pytest evals/test_cases.py -q -s
+
+eval-retrieval: ## Tier-3 eval: does a Case find the right past Reports? (offline: Case bundles only)
+	TRIAGE_EVAL_RETRIEVAL=1 $(PY) -m pytest evals/test_retrieval.py -q -s
 
 catalog: ## Rebuild the operation catalog from workspace.yaml
 	$(VENV)/triage catalog build

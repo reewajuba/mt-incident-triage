@@ -1,4 +1,8 @@
-"""The Report store: approved Reports, searchable by their words (SQLite FTS5, tier 3).
+"""The Report store: approved Reports, found by their keys or by their words (tier 3).
+
+A later Case finds similar Reports by exact keys: the Hops of its Gaps, its email
+template, trigger codes and Operation (DECISION CHANGE 12 Dec 2026, PLAN §2). Words
+(SQLite FTS5) stay for questions asked in plain words.
 
 Reports cite customer data, so the database lives outside the repo
 (~/.triage/reports.db), readable by the owner only.
@@ -26,7 +30,32 @@ CREATE TABLE IF NOT EXISTS reports (
 CREATE VIRTUAL TABLE IF NOT EXISTS reports_fts USING fts5(
     title, gap, root_cause, body, content='reports', content_rowid='id'
 );
+CREATE TABLE IF NOT EXISTS report_keys (
+    report_id INTEGER NOT NULL REFERENCES reports(id),
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS report_keys_value ON report_keys (kind, value);
 """
+
+
+@dataclass(frozen=True)
+class CaseKeys:
+    """What a Case is matched on: exact values, never words."""
+
+    gap_hops: tuple[str, ...] = ()  # the Hop of each Gap, e.g. ("EMAIL_SENT",)
+    template: str = ""  # the catalog's template key, e.g. "notifByofLicenceWarning"
+    triggers: tuple[str, ...] = ()  # trigger codes, e.g. ("B-2",)
+    operation: str = ""  # e.g. "exportCompleted"
+
+    def rows(self) -> list[tuple[str, str]]:
+        """Each key as (kind, value)."""
+        return [
+            *(("hop", h) for h in self.gap_hops),
+            *([("template", self.template)] if self.template else []),
+            *(("trigger", t) for t in self.triggers),
+            *([("operation", self.operation)] if self.operation else []),
+        ]
 
 
 @dataclass(frozen=True)
@@ -39,6 +68,7 @@ class Report:
     root_cause: str  # the Hypothesis checking confirmed, or "" when none was
     body: str  # the whole Report, markdown
     created: str = ""
+    keys: CaseKeys = CaseKeys()
 
 
 class ReportStore:
@@ -74,7 +104,39 @@ class ReportStore:
                 "VALUES (?, ?, ?, ?, ?)",
                 (rowid, report.title, report.gap, report.root_cause, report.body),
             )
+            self._db.executemany(
+                "INSERT INTO report_keys (report_id, kind, value) VALUES (?, ?, ?)",
+                [(rowid, kind, value) for kind, value in report.keys.rows()],
+            )
         return rowid
+
+    def similar(self, keys: CaseKeys, *, exclude_case: str = "", limit: int = 3) -> list[Report]:
+        """Reports of earlier Cases that stopped at one of this Case's Gap Hops.
+
+        The more keys a Report shares with the Case, the higher it ranks; the newest
+        first when they share as many.
+
+        @param keys - The new Case's keys
+        @param exclude_case - The new Case's id: its own earlier Report is never similar
+        @param limit - Most Reports returned
+        @returns The Reports; empty when the Case has no Gap or none shares its Gap Hop
+        """
+        if not keys.gap_hops:
+            return []
+        rows_of_case = keys.rows()
+        shared = " OR ".join("(k.kind = ? AND k.value = ?)" for _ in rows_of_case)
+        rows = self._db.execute(
+            "SELECT r.case_id, r.title, r.gap, r.root_cause, r.body, r.created "
+            f"FROM report_keys k JOIN reports r ON r.id = k.report_id "
+            f"WHERE ({shared}) AND r.case_id != ? "
+            "GROUP BY r.id HAVING SUM(k.kind = 'hop') > 0 "
+            "ORDER BY COUNT(*) DESC, r.created DESC, r.id DESC LIMIT ?",
+            [*(v for row in rows_of_case for v in row), exclude_case, limit],
+        ).fetchall()
+        return [
+            Report(case_id=c, title=t, gap=g, root_cause=rc, body=b, created=cr)
+            for c, t, g, rc, b, cr in rows
+        ]
 
     def search(self, text: str, *, limit: int = 5) -> list[Report]:
         """Reports sharing words with `text`, best match first (BM25).

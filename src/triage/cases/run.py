@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from triage.cases.bundle import CaseBundle, NotRecordedError
 from triage.cases.evidence import contract_text, evidence_text
-from triage.cases.reports import Report, ReportStore
+from triage.cases.reports import CaseKeys, Report, ReportStore
 from triage.catalog.models import Catalog
 from triage.core.llm import LLMProvider, LLMResponse, StructuredOutputError
 from triage.diagnosis.answer import answer_timeline
@@ -39,6 +39,7 @@ from triage.logs.timeline import Entry, Timeline
 
 RUNS_DB = Path.home() / ".triage" / "runs.db"
 CHECK_LIMIT = 500
+SIMILAR_LIMIT = 3  # similar Reports shown to the model
 logger = structlog.get_logger(__name__)
 
 _SYSTEM = (
@@ -123,14 +124,17 @@ class _State(TypedDict, total=False):
     evidence: str
     has_chain: bool
     gaps: list[str]
+    gap_hops: list[str]
     contract: str
     similar: list[str]
+    similar_cases: list[str]
     hypotheses: list[Hypothesis]
     checks: list[Check]
     title: str
     gap: str
     root_cause: str
     draft: str
+    body: str
     approved: bool
     report_id: int
     tokens: int
@@ -146,6 +150,7 @@ class RunResult:
     tokens: int = 0
     report_id: int | None = None
     stop: str = ""
+    similar: tuple[str, ...] = ()  # Case ids of the similar Reports shown to the model
 
 
 class _Counting(LLMProvider):
@@ -284,6 +289,7 @@ class TriageRun:
             tokens=state.get("tokens", 0),
             report_id=state.get("report_id"),
             stop=state.get("stop", ""),
+            similar=tuple(state.get("similar_cases", [])),
         )
 
     def _graph(self) -> StateGraph[_State]:
@@ -366,17 +372,18 @@ class TriageRun:
             "evidence": evidence_text(found),
             "has_chain": found.chain is not None,
             "gaps": [f"{g.hop} {g.kind} after {g.after or 'the start'}" for g in found.gaps],
+            "gap_hops": [g.hop for g in found.gaps],
         }
 
     async def _read_contract(self, state: _State) -> _State:
         return {"contract": contract_text(_timeline(state["timeline"]), self.catalog)}
 
     async def _similar(self, state: _State) -> _State:
-        t = _timeline(state["timeline"])
-        words = " ".join([*state.get("gaps", []), *t.triggers, t.operation, t.template])
-        found = self.store.search(words)
+        case_id = Case.model_validate(state["case"]).case_id
+        found = self.store.similar(_keys(state), exclude_case=case_id, limit=SIMILAR_LIMIT)
         return {"similar": [f"{r.title}: {r.root_cause or 'no cause confirmed'} "
-                            f"(case {r.case_id})" for r in found]}
+                            f"(case {r.case_id})" for r in found],
+                "similar_cases": [r.case_id for r in found]}
 
     async def _hypothesize(self, state: _State) -> _State:
         if state.get("has_chain") and not state.get("gaps"):
@@ -477,9 +484,15 @@ class TriageRun:
             "## Contracts",
             state.get("contract", ""),
             "",
+        ]
+        # Shown for approval, not stored: a stored Report must not carry other
+        # Reports' words, or a search for those finds it too.
+        similar = [
             "## Similar Reports",
             *([f"- {s}" for s in state.get("similar", [])] or ["- none"]),
             "",
+        ]
+        rest = [
             "## Hypotheses and checks",
             *([f"- {c['cause']} — `{c['check']}` in {c['service']}: {c.get('result', '')}"
                + (f" [{', '.join(c['refs'])}]" if c.get("refs") else "") for c in checks]
@@ -493,7 +506,8 @@ class TriageRun:
             "title": title,
             "gap": gap,
             "root_cause": confirmed["cause"] if confirmed else "",
-            "draft": "\n".join(lines),
+            "draft": "\n".join([*lines, *similar, *rest]),
+            "body": "\n".join([*lines, *rest]),
         }
 
     async def _approve(self, state: _State) -> _State:
@@ -505,9 +519,18 @@ class TriageRun:
             title=state["title"],
             gap=state["gap"],
             root_cause=state["root_cause"],
-            body=state["draft"],
+            body=state.get("body", state["draft"]),  # a run paused before 12 Dec has none
+            keys=_keys(state),
         )
         return {"report_id": self.store.save(report)}
+
+
+def _keys(state: _State) -> CaseKeys:
+    t = _timeline(state["timeline"])
+    # A run paused before 12 Dec kept only the Gap sentences, each starting with its Hop.
+    hops = state.get("gap_hops") or [g.split()[0] for g in state.get("gaps", [])]
+    return CaseKeys(gap_hops=tuple(hops), template=t.template,
+                    triggers=tuple(t.triggers), operation=t.operation)
 
 
 def _checked(h: Hypothesis, result: str, *, refs: list[str] | None = None) -> Check:

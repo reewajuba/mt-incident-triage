@@ -12,7 +12,7 @@ from pathlib import Path
 from tests.cases.fakes import FakeCluster, FakeModel, emailer_line
 from tests.diagnosis.test_gap import CATALOG
 from triage.cases.bundle import CaseBundle
-from triage.cases.reports import ReportStore
+from triage.cases.reports import CaseKeys, ReportStore
 from triage.cases.run import Case, TriageRun
 from triage.logs import ServiceMap
 from triage.logs.runner import LogSearch
@@ -97,3 +97,44 @@ async def test_a_rejected_run_stores_nothing(tmp_path: Path) -> None:
 
     assert done.status == "rejected"
     assert store.search("EMAIL_SENT template") == []
+
+
+async def test_an_approved_report_is_similar_to_a_later_case_at_the_same_gap(
+    tmp_path: Path,
+) -> None:
+    store = ReportStore(tmp_path / "reports.db")
+    paused = await _run(tmp_path, store).start(CASE)
+    await _run(tmp_path, store).resume(paused.run_id, approved=True)
+
+    later = CaseKeys(gap_hops=("EMAIL_SENT",), template="notifByofLicenceWarning")
+
+    assert [r.case_id for r in store.similar(later)] == ["byof-warning"]
+
+
+async def test_a_case_run_again_does_not_list_its_own_report_as_similar(tmp_path: Path) -> None:
+    store = ReportStore(tmp_path / "reports.db")
+    first = await _run(tmp_path, store).start(CASE, run_id="first")
+    await _run(tmp_path, store).resume(first.run_id, approved=True)
+    other = CASE.model_copy(update={"case_id": "byof-warning-other"})
+
+    again = await _run(tmp_path, store).start(CASE, run_id="again")
+    later = await _run(tmp_path, store).start(other, run_id="other")
+
+    assert "## Similar Reports\n- none" in again.draft
+    assert "(case byof-warning)" in later.draft
+    assert (again.similar, later.similar) == ((), ("byof-warning",))
+
+
+async def test_a_stored_report_keeps_the_similar_reports_out_of_its_body(tmp_path: Path) -> None:
+    store = ReportStore(tmp_path / "reports.db")
+    first = await _run(tmp_path, store).start(CASE, run_id="first")
+    await _run(tmp_path, store).resume(first.run_id, approved=True)
+    other = CASE.model_copy(update={"case_id": "byof-warning-other"})
+    paused = await _run(tmp_path, store).start(other, run_id="other")
+
+    await _run(tmp_path, store).resume(paused.run_id, approved=True)
+
+    (stored,) = store.similar(CaseKeys(gap_hops=("EMAIL_SENT",)), exclude_case="byof-warning")
+    assert "(case byof-warning)" in paused.draft
+    assert "byof-warning)" not in stored.body
+    assert "Similar Reports" not in stored.body

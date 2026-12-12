@@ -177,6 +177,21 @@ CHANGE" and the reason.
   replay end to end, pause, resume and store a Report naming the eval's Gap. Test
   seams: Case bundle record→replay; the graph with a fake model (pauses, approval
   stores, rejection does not); Report store search.
+- **DECISION CHANGE (12 Dec 2026) — tier 3: similar Reports by exact keys, not
+  words.** Reason: a Case's Report has keys (the Hop of each Gap, email template,
+  trigger codes, Operation), so tier 2's rule holds: exact lookup beats similarity.
+  Words matched badly: every Gap sentence says "missing after", every email Report
+  names `EMAIL_SENT`, FTS5 splits `B-2` and `EMAIL_SENT`, and a Report's body quoted
+  the Reports similar to it. Owner, 12 Dec: `report_keys(report_id, kind, value)`
+  beside the FTS5 table; a similar Report must share a Gap Hop (so delivered Reports
+  are never shown), ranks by shared keys then newest, at most 3, never the Case's own;
+  a Case without a Gap gets none; two Reports with the same Gap and trigger but
+  different causes (B-2) are both shown; "Similar Reports" is in the draft, not in
+  the stored body. FTS5 `search(text)` stays for questions in plain words (phase 4).
+  Eval: `make eval-retrieval` (offline, `evals/retrieval.jsonl`): recall@3 1.00, MRR
+  1.00, noise 0; the word search on the same corpus: recall@5 1.00, MRR 1.00, noise
+  17 (7 at 3 Reports). The 10-case corpus is easy (the Gap Hop alone splits it); the
+  hard cases are unit tests.
 - **Facts the change rests on (live cluster, 24 Nov 2026).** The backend is
   OpenSearch (Dashboards 2.19.0), not Elasticsearch. Index names do not match
   services (`telegraf-*` holds the resolver and emailer; `mtf-authorizer-app-*`
@@ -225,7 +240,7 @@ run can pause at the interrupt and resume.
 |---|---|---|---|
 | 1 | Logs and events (GB/day) | Elasticsearch query by correlation id, customer id, operation, window | Already a search engine. Never embed. |
 | 2 | Contracts: 13 swagger files, 108 GraphQL files, trigger configs, templates (~1.3 MB) | Catalog generated from `workspace.yaml`: operation → file paths. Read 3k-token slices | Keyed data. Lookup beats similarity. |
-| 3 | Past incident reports (grows by one per run) | SQLite FTS5; add embeddings when phase-4 evals show keyword misses, typically past a few hundred docs | Prose with no keys. The one real RAG corpus. |
+| 3 | Past incident reports (grows by one per run) | Similar to a Case: exact keys (Gap Hop, template, trigger, Operation; DECISION CHANGE 12 Dec 2026). Questions in plain words: SQLite FTS5; add embeddings when phase-4 evals show keyword misses, typically past a few hundred docs | A Report has keys and prose. The prose is the one real RAG corpus. |
 
 Future bottleneck check: tier 1 scales with Elasticsearch, not with this app.
 Tier 2 scales with the number of services, bounded at a few dozen. Tier 3 scales
