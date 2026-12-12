@@ -192,6 +192,14 @@ CHANGE" and the reason.
   1.00, noise 0; the word search on the same corpus: recall@5 1.00, MRR 1.00, noise
   17 (7 at 3 Reports). The 10-case corpus is easy (the Gap Hop alone splits it); the
   hard cases are unit tests.
+- **DECISION CHANGE (12 Dec 2026) — MCP `triage_case` and `approve_report` brought
+  forward from phase 6.** Reason: typing three CLI commands with matching correlation
+  ids and timestamps is error-prone when Cursor already calls `search_logs` and
+  `timeline`. `triage-mcp` now also exposes `triage_case` (runs the graph up to the
+  approval interrupt and returns the draft + `run_id`), `approve_report` (resumes
+  only after explicit user confirmation), and `open_html` on `timeline`. `Settings`
+  now auto-loads the repo `.env` so `triage-mcp` and `triage case|chat` find the LLM
+  provider without manually exporting `.env`.
 - **Facts the change rests on (live cluster, 24 Nov 2026).** The backend is
   OpenSearch (Dashboards 2.19.0), not Elasticsearch. Index names do not match
   services (`telegraf-*` holds the resolver and emailer; `mtf-authorizer-app-*`

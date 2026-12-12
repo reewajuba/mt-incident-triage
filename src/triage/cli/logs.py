@@ -143,9 +143,12 @@ def timeline_cmd(
         console.print("[red]give --corr or --trace[/]", highlight=False)
         raise typer.Exit(2)
     try:
+        catalog = load_catalog()
+        if catalog is not None and (warning := catalog.staleness_warning()):
+            console.print(f"[yellow]{warning}[/]", highlight=False)
         answer = answer_timeline(
             LogSearch(),
-            load_catalog(),
+            catalog,
             correlation_id=correlation_id,
             trace_id=trace_id,
             text=text,

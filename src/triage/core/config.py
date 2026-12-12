@@ -24,6 +24,7 @@ from pydantic_settings import (
 
 TRIAGE_DIR = Path.home() / ".triage"
 CONFIG_FILE = TRIAGE_DIR / "config.yaml"
+_REPO_ENV = Path(__file__).resolve().parents[3] / ".env"
 
 LLMProviderName = Literal["openai", "anthropic", "gemini", "ollama"]
 EmbeddingProviderName = Literal["openai", "gemini", "ollama"]
@@ -244,6 +245,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="TRIAGE_",
         env_nested_delimiter="__",
+        env_file=(_REPO_ENV, ".env"),
+        env_file_encoding="utf-8",
         extra="ignore",
     )
 

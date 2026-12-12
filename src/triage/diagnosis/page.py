@@ -175,6 +175,8 @@ def render_page(
     )
     body = "\n".join(_timeline_html(t, catalog, asked, f"t{i}") for i, t in enumerate(clean))
     span = f"{_e(window[0])} → {_e(window[1])}" if window[0] else ""
+    warning = catalog.staleness_warning(now=now) if catalog is not None else None
+    banner = f'\n<p class="note">{_e(warning)}</p>' if warning else ""
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -182,7 +184,7 @@ def render_page(
 <title>{_e(title)}</title><style>{_CSS}</style></head><body>
 <header><h1>{_e(title)}</h1>
 <p class="meta">Window {span} · made {made} · secrets masked, emails kept ·
-holds customer data: do not share</p>
+holds customer data: do not share</p>{banner}
 <ul class="nav">{nav}</ul></header>
 {body}
 </body></html>

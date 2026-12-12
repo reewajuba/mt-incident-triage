@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from triage.catalog import Catalog, Workspace, build_catalog
+from triage.catalog.models import OperationEntry, TriggerRow
 
 
 def test_full_chain_single_template(fixture_catalog: Catalog) -> None:
@@ -102,6 +105,54 @@ def test_round_trip(fixture_catalog: Catalog, tmp_path: Path) -> None:
     loaded = Catalog.load(target)
     assert loaded.operations.keys() == fixture_catalog.operations.keys()
     assert loaded.lookup("publishProject") == fixture_catalog.lookup("publishProject")
+
+
+def test_fresh_catalog_has_no_staleness_warning(fixture_catalog: Catalog) -> None:
+    assert fixture_catalog.staleness_warning(now=fixture_catalog.built_at) is None
+
+
+def test_old_catalog_warns_with_age(fixture_catalog: Catalog) -> None:
+    later = fixture_catalog.built_at + timedelta(days=8)
+
+    warning = fixture_catalog.staleness_warning(now=later)
+
+    assert warning is not None
+    assert "8 days ago" in warning
+    assert "triage catalog build" in warning
+
+
+def test_modified_contract_file_triggers_staleness_warning(tmp_path: Path) -> None:
+    contract = tmp_path / "mt-notification-service" / "seed.ts"
+    contract.parent.mkdir(parents=True)
+    contract.write_text("seed", encoding="utf-8")
+    built = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    later = built + timedelta(minutes=5)
+    os.utime(contract, (later.timestamp(), later.timestamp()))
+    cat = Catalog(
+        built_at=built,
+        group="mtf-nextgen",
+        root=tmp_path,
+        operations={
+            "op": OperationEntry(
+                operation="op",
+                triggers=[
+                    TriggerRow(
+                        trigger_code="T-1",
+                        event_code="ev",
+                        routing_key="rk",
+                        file="mt-notification-service/seed.ts",
+                        line=1,
+                    ),
+                ],
+            ),
+        },
+    )
+
+    warning = cat.staleness_warning(now=later)
+
+    assert warning is not None
+    assert "1 contract file(s) changed" in warning
+    assert "triage catalog build" in warning
 
 
 REAL_WORKSPACE = Path(__file__).parents[2] / "workspace.yaml"

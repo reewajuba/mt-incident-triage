@@ -37,9 +37,12 @@ async def _run(case: Case, replay: bool) -> RunResult:
     if not replay:
         bundle.save_case(case.model_dump_json(indent=1))
     store = ReportStore()
+    catalog = load_catalog()
+    if catalog is not None and (warning := catalog.staleness_warning()):
+        console.print(f"[yellow]{warning}[/]", highlight=False)
     llm = build_llm(Settings.load())
     async with llm:
-        runner = TriageRun(search, load_catalog(), llm, store, bundle=bundle, replay=replay)
+        runner = TriageRun(search, catalog, llm, store, bundle=bundle, replay=replay)
         result = await runner.start(case)
         _show(result)
         if result.status != "awaiting_approval":

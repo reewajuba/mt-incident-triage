@@ -85,4 +85,7 @@ def contract_text(t: Timeline, catalog: Catalog | None) -> str:
                        "(renamed or removed?)")
         out += [_row(r) for r in using if _row(r) not in out]
         out += [f"template {m.template_key} [{m.file}:{m.line}]" for m in maps]
-    return "\n".join(out) or "No Operation, trigger code or template named on the Timeline."
+    body = "\n".join(out) or "No Operation, trigger code or template named on the Timeline."
+    if warning := catalog.staleness_warning():
+        return f"Note: {warning}\n{body}"
+    return body

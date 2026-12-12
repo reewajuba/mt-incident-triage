@@ -72,7 +72,10 @@ def _load(path: Path | None) -> Catalog:
     if not target.is_file():
         console.print(f"[red]no catalog at {target}[/]. Run: triage catalog build")
         raise typer.Exit(2)
-    return Catalog.load(target)
+    cat = Catalog.load(target)
+    if warning := cat.staleness_warning():
+        console.print(f"[yellow]{warning}[/]", highlight=False)
+    return cat
 
 
 @catalog_app.command("lookup")

@@ -101,6 +101,9 @@ class OperationEntry(BaseModel):
         return bool(self.templates)
 
 
+STALE_DAYS = 7
+
+
 class Catalog(BaseModel):
     built_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     group: str
@@ -114,6 +117,62 @@ class Catalog(BaseModel):
 
     def by_routing_key(self, routing_key: str) -> list[OperationEntry]:
         return [e for e in self.operations.values() if routing_key in e.routing_keys]
+
+    def contract_files(self) -> set[str]:
+        """Relative paths of every contract file referenced in this catalog.
+
+        @returns Unique paths relative to `root`
+        """
+        files: set[str] = set()
+        for entry in self.operations.values():
+            if entry.graphql:
+                files.add(entry.graphql.file)
+            if entry.enricher:
+                files.add(entry.enricher.file)
+            for row in entry.triggers:
+                files.add(row.file)
+            for tpl in entry.templates:
+                files.add(tpl.file)
+        for row in self.unrouted_triggers:
+            files.add(row.file)
+        return files
+
+    def staleness_warning(
+        self,
+        *,
+        now: datetime | None = None,
+        max_age_days: int = STALE_DAYS,
+    ) -> str | None:
+        """Return a warning if the catalog is old or referenced contract files changed.
+
+        @param now - Current UTC time; defaults to the clock
+        @param max_age_days - Warn once the catalog is at least this many days old
+        @returns Warning text suggesting `triage catalog build`, or None when fresh
+        """
+        built = self.built_at if self.built_at.tzinfo else self.built_at.replace(tzinfo=UTC)
+        current = now or datetime.now(UTC)
+        age_days = int((current - built).total_seconds() // 86400)
+        changed = 0
+        if self.root.is_absolute() and self.root.is_dir():
+            built_ts = built.timestamp()
+            for rel in self.contract_files():
+                path = self.root / rel
+                if path.is_file():
+                    if path.stat().st_mtime > built_ts:
+                        changed += 1
+                elif (self.root / rel.split("/", 1)[0]).is_dir():
+                    changed += 1
+        reasons: list[str] = []
+        if changed:
+            reasons.append(f"{changed} contract file(s) changed since {built:%Y-%m-%d}")
+        if age_days >= max_age_days:
+            reasons.append(f"built {age_days} days ago ({built:%Y-%m-%d})")
+        if not reasons:
+            return None
+        return (
+            f"Catalog may be stale ({'; '.join(reasons)}); "
+            "run `triage catalog build` to refresh."
+        )
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
